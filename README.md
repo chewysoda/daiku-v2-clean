@@ -98,7 +98,7 @@ The tasks and build decisions shown here were written from the example's brief; 
 
 <img src=".github/media/tasks.png" width="900" alt="The build plan: typed ports done, pin validation in progress, and one-click upload blocked by two other tasks">
 
-<img src=".github/media/handoff.png" width="900" alt="The Handoff screen: the brief, its must-haves, and a token budget of 7,699 out of 20,000">
+<img src=".github/media/handoff.png" width="900" alt="The Handoff screen: the brief, its must-haves, and a token budget of about 7,700 out of 20,000">
 
 ### Pick up where you left off
 
