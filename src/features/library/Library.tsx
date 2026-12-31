@@ -11,12 +11,16 @@ import { creditLine, filterAssets, isCredited } from "../../lib/search";
 import { filesInScope, parseScope, projectsIn, scopeKey as keyOf } from "../../lib/projects";
 import { addAssetsToBoard } from "../canvas/boardOps";
 import { AssetProjects, ProjectScopeSelect, ProjectsDialog } from "./Projects";
+import { ConversionBadge, ConversionDetails, TopicLabels } from "./AssetLabels";
+import { RetrievalPanel } from "../research/RetrievalPanel";
+import { viaText } from "../../lib/conversion";
 import { pickAndImport } from "./importing";
 import { CodeDialog } from "./CodeDialog";
 import { LANGUAGE_CHOICES, codeTags, languageOf, lineCount } from "../../lib/github";
 import "./library.css";
 import { PACK_DRAG_TYPE } from "../../app/PackTray";
-import { readerHref } from "../../app/ReaderPanel";
+import { useOpenReader } from "../../app/useOpenReader";
+import { hasActiveFilters, parseKind, withoutFilterParams } from "../../lib/libraryFilters";
 
 const TABS: { kind: AssetKind | "all"; label: string }[] = [
   { kind: "all", label: "All" },
@@ -34,6 +38,7 @@ function AssetDetails({ asset, onClose }: { asset: Asset; onClose: () => void })
   const update = useStore((s) => s.updateAsset);
   const remove = useStore((s) => s.deleteAsset);
   const navigate = useNavigate();
+  const openReader = useOpenReader();
   const [confirming, setConfirming] = useState(false);
   const [readingText, setReadingText] = useState(false);
   return (
@@ -81,6 +86,8 @@ function AssetDetails({ asset, onClose }: { asset: Asset; onClose: () => void })
         <span className="cap">tags</span>
         <input className="field" value={asset.tags} onChange={(e) => update(asset.id, { tags: e.target.value })} />
       </label>
+      <ConversionDetails asset={asset} />
+      <TopicLabels asset={asset} />
       <AssetProjects asset={asset} />
       <label className="lbl">
         <span className="cap">how it was made (your call, not a detector's)</span>
@@ -103,7 +110,7 @@ function AssetDetails({ asset, onClose }: { asset: Asset; onClose: () => void })
       )}
       <div className="asset-panel-actions">
         {asset.kind === "pdf" && mediaUrl(asset) && (
-          <Pill className="small" ink onClick={() => navigate(readerHref("/library", asset.id))}>
+          <Pill className="small" ink onClick={() => openReader(asset.id)}>
             Open in Reader
           </Pill>
         )}
@@ -189,7 +196,7 @@ function CodeSource({ asset }: { asset: Asset }) {
         <span className="cap">code · {lineCount(asset.notes)} lines · shown here, never run</span>
         <textarea className="field code-field" rows={14} spellCheck={false} value={asset.notes} onChange={(e) => update(asset.id, { notes: e.target.value })} />
       </label>
-      {asset.via && <span className="cap">from {asset.via}</span>}
+      {asset.via && <span className="cap">from {viaText(asset.via)}</span>}
       <Pill className="small" onClick={async () => toast((await copyText(asset.notes)) ? "Code copied" : "Couldn't reach the clipboard")}>
         Copy code
       </Pill>
@@ -198,32 +205,54 @@ function CodeSource({ asset }: { asset: Asset }) {
 }
 
 /** A code file's text, to read and copy. Daiku only ever shows it: nothing in the app can run it. */
+type FileLoad = { for: string | null; status: "ready"; text: string } | { for: string | null; status: "error"; message: string };
+
 function FileSource({ url }: { url: string | null }) {
-  const [text, setText] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<FileLoad | null>(null);
   useEffect(() => {
+    if (!url) return;
     let stale = false;
-    if (url) {
-      void fetch(url)
-        .then((r) => r.text())
-        .then((t) => {
-          if (!stale) setText(t);
-        })
-        .catch(() => undefined);
-    }
+    fetch(url)
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`The file couldn't be read (HTTP ${r.status})`);
+        return r.text();
+      })
+      .then((text) => {
+        if (!stale) setLoaded({ for: url, status: "ready", text });
+      })
+      .catch((e) => {
+        if (!stale) setLoaded({ for: url, status: "error", message: e instanceof Error ? e.message : String(e) });
+      });
     return () => {
       stale = true;
     };
   }, [url]);
+  // Anything that was loaded for another file is ignored at once, so the old text never shows under a new file.
+  const current = loaded && loaded.for === url ? loaded : null;
+  const state = !url ? "error" : (current?.status ?? "loading");
+  const text = current?.status === "ready" ? current.text : null;
   const MAX = 200000;
+  const shown =
+    state === "loading"
+      ? "Loading…"
+      : state === "error"
+        ? !url
+          ? "No file to show"
+          : current?.status === "error"
+            ? current.message
+            : ""
+        : text!.length > MAX
+          ? `${text!.slice(0, MAX)}\n… and more`
+          : text!;
   return (
     <div className="lbl">
       <span className="cap">source · shown here, never run</span>
-      <pre className="file-source" tabIndex={0} aria-label="File source">{text === null ? "Loading…" : text.length > MAX ? `${text.slice(0, MAX)}\n… and more` : text}</pre>
-      {text !== null && (
-        <Pill className="small" onClick={async () => toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard")}>
-          Copy code
-        </Pill>
-      )}
+      <pre className="file-source" tabIndex={0} aria-label="File source" aria-busy={state === "loading"} role={state === "error" ? "alert" : undefined}>
+        {shown}
+      </pre>
+      <Pill className="small" disabled={state !== "ready"} onClick={async () => text !== null && toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard")}>
+        Copy code
+      </Pill>
     </div>
   );
 }
@@ -260,9 +289,15 @@ export function Library() {
 
   const query = params.get("q") ?? "";
   const colour = params.get("colour");
-  const [kind, setKind] = useState<AssetKind | "all">("all");
-  const [humanOnly, setHumanOnly] = useState(params.get("human") === "1");
-  const [creditedOnly, setCreditedOnly] = useState(params.get("credited") === "1");
+  const kind = parseKind(params.get("kind"), TABS.map((t) => t.kind));
+  // Shown at once from local state, and kept in the address so they survive opening the Reader. Router
+  // updates run as transitions, so a checkbox bound only to the address would spring back for a moment.
+  const humanParam = params.get("human") === "1";
+  const creditedParam = params.get("credited") === "1";
+  const [humanOnly, setHumanOnly] = useState(humanParam);
+  const [creditedOnly, setCreditedOnly] = useState(creditedParam);
+  useEffect(() => setHumanOnly(humanParam), [humanParam]);
+  useEffect(() => setCreditedOnly(creditedParam), [creditedParam]);
   const [ids, setIds] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [detail, setDetail] = useState<string | null>(null);
@@ -312,6 +347,13 @@ export function Library() {
   const selectedAssets = selected.map((id) => assets.find((a) => a.id === id)).filter(Boolean) as Asset[];
   const detailAsset = assets.find((a) => a.id === detail);
   const uncredited = assets.filter((a) => !isCredited(a)).length;
+  const scopeNarrowed = typeof scope === "object" || scope === "unfiled" || hidden > 0;
+  const filtered = hasActiveFilters({ kind, humanOnly, creditedOnly, colour, scopeNarrowed });
+  const clearFilters = () => {
+    // Keeps the search phrase; only the filters go.
+    setParams((p) => new URLSearchParams(withoutFilterParams(p.toString())), { replace: true });
+    if (scopeNarrowed) useStore.getState().setSetting("library_scope", "all");
+  };
   const summary = query || colour ? `${results.length} results` : `${assets.length} items`;
 
   return (
@@ -362,6 +404,8 @@ export function Library() {
           {hidden > 0 && scopeKey === "working" && <span className="cap">{hidden} in projects you aren't working on</span>}
         </div>
 
+        <RetrievalPanel />
+
         <div className="lib-tabs">
           <div className="seg-group" role="group" aria-label="Kind">
             {TABS.map((t) => (
@@ -370,7 +414,7 @@ export function Library() {
                 type="button"
                 className={`seg ${kind === t.kind ? "on" : ""}`}
                 aria-pressed={kind === t.kind}
-                onClick={() => setKind(t.kind)}
+                onClick={() => setParam("kind", t.kind === "all" ? null : t.kind)}
               >
                 {t.label}
                 <span className="seg-count">{counts[t.kind] ?? 0}</span>
@@ -379,11 +423,19 @@ export function Library() {
           </div>
           <span className="grow" />
           <label className="check">
-            <input type="checkbox" checked={humanOnly} onChange={(e) => setHumanOnly(e.target.checked)} />
+            <input type="checkbox" checked={humanOnly}
+              onChange={(e) => {
+                setHumanOnly(e.target.checked);
+                setParam("human", e.target.checked ? "1" : null);
+              }} />
             Human-made only
           </label>
           <label className="check">
-            <input type="checkbox" checked={creditedOnly} onChange={(e) => setCreditedOnly(e.target.checked)} />
+            <input type="checkbox" checked={creditedOnly}
+              onChange={(e) => {
+                setCreditedOnly(e.target.checked);
+                setParam("credited", e.target.checked ? "1" : null);
+              }} />
             Credited only
           </label>
         </div>
@@ -413,6 +465,9 @@ export function Library() {
               {assets.length ? "Try fewer filters, or look further afield." : "Import files, add code from GitHub, or save images and papers from Explore."}
             </p>
             <div className="head-row">
+              {filtered && (
+                <Pill onClick={clearFilters}>Clear filters</Pill>
+              )}
               <Pill onClick={() => navigate(query ? `/explore?web=${encodeURIComponent(query)}` : "/explore")}>
                 <Icon name="explore" size={18} />
                 Go to Explore
@@ -437,6 +492,7 @@ export function Library() {
                     type="button"
                     className="lib-im-btn"
                     aria-label={`Details for ${a.title}`}
+                    data-asset-id={a.id}
                     onClick={() => setDetail(a.id)}
                   >
                     <AssetImage asset={a} />
@@ -458,6 +514,7 @@ export function Library() {
                   ) : (
                     <span className="cap guess">no source yet</span>
                   )}
+                  <ConversionBadge asset={a} />
                 </figcaption>
               </figure>
             ))}
@@ -522,7 +579,7 @@ export function Library() {
           onClose={() => setAddingCode(false)}
           onAdded={(added) => {
             keepInScope(added);
-            setKind("code");
+            setParam("kind", "code");
           }}
         />
       )}

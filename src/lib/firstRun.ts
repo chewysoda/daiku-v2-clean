@@ -26,6 +26,6 @@ export function firstRunSteps(s: S): FirstRunStep[] {
     { id: "arrange", label: "Put it on a board", hint: "Drag sources onto a board and group them into sections.", to: board ? `/board/${board.id}` : "/board", done: own.board_items.some((i) => i.asset_id) },
     { id: "question", label: "Back a claim with evidence", hint: "Write what you think is true, then link the sources that support or challenge it.", to: "/explore/claims", done: evidenced },
     { id: "weigh", label: "Weigh your options", hint: "Score options against weighted criteria. A score without a source stays marked as a guess.", to: decision ? `/decide/${decision.id}` : "/decide", done: own.scores.length > 0 },
-    { id: "send", label: "Hand it to Claude", hint: "Send a board or decision to Claude, as text to paste or a zip for a project.", to: board ? `/board/${board.id}` : "/handoff", done: s.config.claude_sent === "1" },
+    { id: "send", label: "Export it", hint: "Export a board or decision, as text to paste into a chat or a ZIP for a coding agent.", to: board ? `/board/${board.id}` : "/handoff", done: s.config.claude_sent === "1" },
   ];
 }

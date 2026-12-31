@@ -23,6 +23,15 @@ const CODE: Record<string, string> = {
 /** Every extension the upload tool accepts, for the file picker. */
 export const MARKDOWN_EXTENSIONS = [...TEXT, ...Object.keys(CODE), "csv", "tsv", "html", "htm", "docx", "xlsx", "pptx", "pdf"];
 
+/** Formats only Microsoft's MarkItDown command line reads, when it's installed. */
+export const MARKITDOWN_EXTENSIONS = ["epub", "msg", "rtf", "odt", "ods", "odp", "zip", "ipynb", "xls", "ppt", "doc"];
+
+/** Whether the built-in converter has a reader for this file name. */
+export const isBuiltInSupported = (name: string) => {
+  const ext = extOf(name);
+  return TEXT.includes(ext) || !!CODE[ext] || ["csv", "tsv", "html", "htm", "xlsx", "pptx", "docx", "pdf"].includes(ext);
+};
+
 export async function toMarkdown(name: string, bytes: Uint8Array): Promise<Converted> {
   const ext = extOf(name);
   if (TEXT.includes(ext)) return { markdown: decode(bytes).trim(), format: ext === "md" || ext === "markdown" ? "Markdown" : "Text" };
@@ -37,7 +46,11 @@ export async function toMarkdown(name: string, bytes: Uint8Array): Promise<Conve
   throw new Error(`.${ext || "?"} files can't be read as Markdown yet`);
 }
 
-const decode = (bytes: Uint8Array) => new TextDecoder("utf-8").decode(bytes).replace(/^\u{FEFF}/u, "");
+/** UTF-8 unless the file opens with a UTF-16 mark, which PowerShell and Excel's "Unicode text" still write. */
+const decode = (bytes: Uint8Array) => {
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(encoding).decode(bytes).replace(/^\u{FEFF}/u, "");
+};
 
 function fence(text: string, lang: string) {
   // A fence longer than any run of backticks inside, so code containing ``` stays whole.
@@ -219,7 +232,8 @@ export function xlsxToMarkdown(bytes: Uint8Array): string {
         const type = c.getAttribute("t");
         const v = byLocal(c, "v")[0]?.textContent ?? "";
         const text = type === "s" ? (shared[Number(v)] ?? "") : type === "inlineStr" ? byLocal(c, "t").map((t) => t.textContent).join("") : type === "b" ? (v === "1" ? "TRUE" : "FALSE") : v;
-        cells[columnOf(c.getAttribute("r") ?? "")] = text;
+        const ref = c.getAttribute("r");
+        cells[ref ? columnOf(ref) : cells.length] = text;
       }
       return Array.from(cells, (x) => x ?? "");
     });
@@ -233,22 +247,36 @@ export function xlsxToMarkdown(bytes: Uint8Array): string {
 export function pptxToMarkdown(bytes: Uint8Array): string {
   const zip = unzipSync(bytes);
   const number = (p: string) => Number(/(\d+)\.xml$/.exec(p)?.[1] ?? 0);
-  const slides = Object.keys(zip)
-    .filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p))
-    .sort((a, b) => number(a) - number(b));
+  const relsOf = (path: string) => {
+    const file = zip[path.replace(/([^/]+)$/, "_rels/$1.rels")];
+    return file ? byLocal(xml(strFromU8(file)), "Relationship").map((r) => ({ id: r.getAttribute("Id"), target: r.getAttribute("Target") ?? "" })) : [];
+  };
+  // File numbers are the order slides were made in. The order they're shown in is the presentation's own list.
+  const targets = new Map(relsOf("ppt/presentation.xml").map((r) => [r.id, r.target.startsWith("/") ? r.target.slice(1) : `ppt/${r.target}`]));
+  const listed = zip["ppt/presentation.xml"]
+    ? byLocal(xml(strFromU8(zip["ppt/presentation.xml"])), "sldId")
+        .map((s) => targets.get(s.getAttribute("r:id")) ?? "")
+        .filter((p) => zip[p])
+    : [];
+  const slides = listed.length
+    ? listed
+    : Object.keys(zip)
+        .filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p))
+        .sort((a, b) => number(a) - number(b));
   const paragraphs = (doc: Document | Element) =>
     byLocal(doc, "p")
       .map((p) => byLocal(p, "t").map((t) => t.textContent ?? "").join("").trim())
       .filter(Boolean);
   return (
     slides
-      .map((path) => {
-        const n = number(path);
+      .map((path, i) => {
+        const n = listed.length ? i + 1 : number(path);
         const doc = xml(strFromU8(zip[path]));
         const title = byLocal(doc, "sp").find((sp) => byLocal(sp, "ph").some((ph) => /title/i.test(ph.getAttribute("type") ?? "")));
         const titleText = title ? paragraphs(title).join(" ") : "";
         const body = paragraphs(doc).filter((t) => t !== titleText);
-        const notesPath = `ppt/notesSlides/notesSlide${n}.xml`;
+        const linked = relsOf(path).find((r) => /notesSlide\d+\.xml$/.test(r.target))?.target.split("/").pop();
+        const notesPath = `ppt/notesSlides/${linked ?? (listed.length ? "" : `notesSlide${n}.xml`)}`;
         const notes = zip[notesPath] ? paragraphs(xml(strFromU8(zip[notesPath]))).filter((t) => !/^\d+$/.test(t)) : [];
         return [`## Slide ${n}${titleText ? `: ${titleText}` : ""}`, body.map((t) => `- ${t}`).join("\n"), notes.length ? `> Notes: ${notes.join(" ")}` : ""].filter(Boolean).join("\n\n");
       })

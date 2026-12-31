@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRepo } from "./repo";
-import { useStore } from "./store";
+import { nextConceptLabel, useStore } from "./store";
 import { BoardItem, TableName, Tables } from "./types";
 
 /** A repo that can be told to fail, and counts its writes. */
@@ -97,6 +97,39 @@ describe("deleting a board", () => {
 
     useStore.getState().deleteBoard(board.id);
     expect(useStore.getState().evidence_links.map((e) => e.target_id)).toEqual([kept.id]);
+  });
+});
+
+describe("deleting a decision", () => {
+  it("takes its records with it and leaves no ids behind in projects", async () => {
+    await start();
+    const s = useStore.getState();
+    const board = s.createBoard("Study");
+    const decision = s.createDecision("Which base?", board.id);
+    const other = s.createDecision("Other", null);
+    const req = s.addRecord("requirement", decision.id, {} as never);
+    const kept = s.addRecord("requirement", other.id, {} as never);
+    const project = s.addRecord("project", null, { name: "P", working: true, board_ids: [board.id], decision_ids: [decision.id, other.id], asset_ids: [], record_ids: [] });
+
+    useStore.getState().deleteDecision(decision.id);
+    const ids = useStore.getState().records.map((r) => r.id);
+    expect(ids).not.toContain(req.id);
+    expect(ids).toContain(kept.id);
+    const after = () => useStore.getState().records.find((r) => r.id === project.id)!.data as { board_ids: string[]; decision_ids: string[] };
+    expect(after().decision_ids).toEqual([other.id]);
+
+    useStore.getState().deleteBoard(board.id);
+    expect(after().board_ids).toEqual([]);
+  });
+});
+
+describe("concept labels", () => {
+  it("reuses the first free letter and goes past Z", () => {
+    expect(nextConceptLabel([])).toBe("A");
+    expect(nextConceptLabel(["A", "C"])).toBe("B");
+    const all = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+    expect(nextConceptLabel(all)).toBe("AA");
+    expect(nextConceptLabel([...all, "AA"])).toBe("AB");
   });
 });
 
@@ -199,5 +232,39 @@ describe("the workflow log", () => {
     const log = useStore.getState().workflow_log.map((e) => e.summary).join(" | ");
     expect(log).toContain("Added interview note");
     expect(log).not.toMatch(/PRIVATE/);
+  });
+});
+
+describe("deleting a source", () => {
+  it("turns the scores it alone backed into guesses, and takes its highlights and project entry with it", async () => {
+    await start();
+    const s = useStore.getState();
+    const d = s.createDecision("D", null);
+    s.addConcept(d.id, "One");
+    s.addCriterion(d.id, "Cost");
+    const get = useStore.getState;
+    s.setScore(get().concepts[0].id, get().criteria[0].id, 4);
+    s.putAsset({ id: "a1", title: "Paper" } as unknown as Tables["assets"]);
+    s.linkEvidence("a1", "score", get().scores[0].id);
+    expect(get().scores[0].is_assumption).toBe(false);
+    s.addRecord("highlight", "a1", { asset_id: "a1", page: 1, kind: "supports", text: "x", rects: [], claim_id: null });
+    const project = s.addRecord("project", null, { name: "P", working: true, board_ids: [], decision_ids: [], asset_ids: ["a1", "a2"], record_ids: [] });
+    s.deleteAsset("a1");
+    expect(get().scores[0].is_assumption).toBe(true);
+    expect(get().records.filter((r) => r.type === "highlight")).toHaveLength(0);
+    expect((get().records.find((r) => r.id === project.id)!.data as { asset_ids: string[] }).asset_ids).toEqual(["a2"]);
+  });
+
+  it("deletes many rows in one write", async () => {
+    const repo = await start();
+    const board = useStore.getState().createBoard("Study");
+    const ids = Array.from({ length: 200 }, (_, i) => `i${i}`);
+    useStore.getState().putItems(ids.map((id) => item(id, board.id)));
+    await useStore.getState().flush();
+    const del = vi.spyOn(repo, "delMany");
+    useStore.getState().deleteItems(ids);
+    await useStore.getState().flush();
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(await repo.all("board_items")).toHaveLength(0);
   });
 });

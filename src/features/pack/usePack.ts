@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../../data/store";
 import { packBase, PackSummary, packSummary } from "../../lib/claudePack";
-import { estimateTokens, itemText, parseSent } from "../../lib/packBudget";
+import { itemTokens, parseSent } from "../../lib/packBudget";
 import { listPackItems, PackItem, PackPlan, parsePlan } from "../../lib/packPlan";
 
 export type Placement = "pinned" | "included" | "out";
@@ -22,6 +22,20 @@ export interface PackState {
   rows: PackRow[];
   /** Tokens by group, for the meter. */
   tokens: Record<Placement, number>;
+}
+
+/** The tray and Handoff ask at the same moment, so the same project is only worked out once. */
+let latest: { state: ReturnType<typeof useStore.getState>; summary: Promise<PackSummary> } | null = null;
+
+function summaryOf(state: ReturnType<typeof useStore.getState>, plan: PackPlan): Promise<PackSummary> {
+  if (latest?.state === state) return latest.summary;
+  const summary = packSummary(state, { brief: state.config.claude_brief, includeFiles: plan.includeFiles, includeSamples: plan.includeSamples, plan, lastSent: parseSent(state.config.pack_sent) });
+  const entry = { state, summary };
+  latest = entry;
+  summary.catch(() => {
+    if (latest === entry) latest = null;
+  });
+  return summary;
 }
 
 export function usePack(): PackState {
@@ -44,10 +58,13 @@ export function usePack(): PackState {
     let cancelled = false;
     const timer = setTimeout(() => {
       const state = useStore.getState();
-      const base = packBase(state, plan.includeSamples, plan.project);
-      setSizes(new Map(listPackItems(base).map((i) => [i.id, estimateTokens(itemText(base, i))])));
-      void packSummary(state, { brief, includeFiles: plan.includeFiles, includeSamples: plan.includeSamples, plan, lastSent: parseSent(sentJson) }).then((next) => {
-        if (!cancelled) setSummary(next);
+      const now = parsePlan(state.config.pack_plan);
+      const base = packBase(state, now.includeSamples, now.project);
+      void summaryOf(state, now).then((next) => {
+        if (cancelled) return;
+        // Sized after the summary, which reads the documents whose text counts.
+        setSizes(new Map(listPackItems(base).map((i) => [i.id, itemTokens(base, i)])));
+        setSummary(next);
       });
     }, 250);
     return () => {

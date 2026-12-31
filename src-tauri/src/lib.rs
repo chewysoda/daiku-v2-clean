@@ -4,9 +4,11 @@ mod explore;
 mod ink;
 mod library;
 mod local_model;
+mod markitdown;
 mod material;
 mod models;
 mod ocr;
+mod repo;
 
 use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
@@ -117,10 +119,14 @@ pub fn run() {
             library::scholar_get,
             library::github_get,
             local_model::local_model_call,
+            markitdown::markitdown_available,
+            markitdown::markitdown_convert,
             models::math_model_dir,
             models::math_model_download,
             updates_enabled,
             material::window_material,
+            repo::repo_inspect,
+            repo::repo_read,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Daiku");

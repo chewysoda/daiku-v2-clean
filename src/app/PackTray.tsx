@@ -2,12 +2,15 @@
  * The pack, always in view, like a receipt: what's pinned, what's in, what's out, and what it costs in
  * tokens. Dropping a source or a card here puts it in the pack. Opening it lists every line.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useStore } from "../data/store";
 import { Icon } from "../design/Icon";
 import { toast } from "../design/primitives";
 import { setIncluded, setPinned } from "../lib/packPlan";
+import { packsFor, parseShelf } from "../lib/packs";
+import { projectsIn } from "../lib/projects";
+import { newPack } from "../features/pack/packShelf";
 import { formatTokens, Placement, updatePlan, usePack } from "../features/pack/usePack";
 
 /** What a dragged card or source carries, so anything in the app can be dropped on the tray. */
@@ -35,6 +38,17 @@ export function PackTray() {
   const open = useStore((s) => s.config.tray === "open");
   const setSetting = useStore((s) => s.setSetting);
   const navigate = useNavigate();
+  const shelfJson = useStore((s) => s.config.packs);
+  const projectNow = useStore((s) => s.config.project_current);
+  const records = useStore((s) => s.records);
+  const shelf = useMemo(() => parseShelf(shelfJson), [shelfJson]);
+  const projects = useMemo(() => projectsIn({ records }), [records]);
+  const activePack = shelf.list.find((p) => p.id === shelf.current);
+  const nameOf = (id: string) => (id ? (projects.find((p) => p.id === id)?.data.name || "Untitled project") : "All work");
+  const packProject = activePack ? nameOf(activePack.project) : "";
+  // Items go to the active pack, wherever it lives. Offer a pack for the open project only when it has none.
+  // Only when another project's pack is collecting: an "All work" pack is deliberately cross-project, and the bar already says so.
+  const strayed = !!activePack && !!projectNow && !!activePack.project && activePack.project !== projectNow && packsFor(shelf, projectNow).length === 0;
   const { pathname } = useLocation();
   const [dropping, setDropping] = useState(false);
   const inPack = rows.filter((r) => r.place !== "out").length;
@@ -93,7 +107,13 @@ export function PackTray() {
                       )}
                     </li>
                   ))}
-                  {list.length > 7 && <li className="cap">and {list.length - 7} more in Handoff</li>}
+                  {list.length > 7 && (
+                    <li>
+                      <button type="button" className="ho-text-btn" aria-label={`View all ${list.length} ${LABEL[place].toLowerCase()} items in Handoff`} onClick={() => navigate("/handoff")}>
+                        View all {list.length} items
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </div>
             );
@@ -104,10 +124,25 @@ export function PackTray() {
         <button type="button" className="pt-toggle" aria-expanded={open} aria-controls="pt-receipt" onClick={() => setSetting("tray", open ? "" : "open")}>
           <Icon name="tray" size={18} />
           <span className="pt-title">Pack</span>
+          {activePack && (
+            <span className="pt-pack" title={`${activePack.name} · ${packProject}`}>
+              {activePack.name} · {packProject}
+            </span>
+          )}
           <span className="pt-count" data-testid="pt-count">
             {summary ? `${inPack} item${inPack === 1 ? "" : "s"}` : "…"}
           </span>
         </button>
+        {strayed && activePack && (
+          <span className="pt-dest cap" role="status">
+            <span>
+              Adding to {activePack.name} in {packProject}
+            </span>
+            <button type="button" className="ho-text-btn" onClick={() => newPack(`${nameOf(projectNow)} pack`, projectNow)}>
+              Create pack for {nameOf(projectNow)}
+            </button>
+          </span>
+        )}
         <Meter tokens={tokens} budget={plan.budget} />
         <span className="pt-total" data-testid="pt-tokens">
           <b>{formatTokens(summary?.tokens ?? sent)}</b>

@@ -18,6 +18,7 @@ import { SnipOverlay } from "./SnipOverlay";
 import { Paper, paperCredit, SCHOLAR_SOURCES, ScholarSource, searchSource, SourceResult } from "../../lib/scholar";
 import { newAsset, pickAndImport } from "../library/importing";
 import { CaptureTray } from "./CaptureTray";
+import { RetrievalPanel } from "../research/RetrievalPanel";
 import { MAX_TABS, ResearchTab, useResearchTabs } from "./researchTabs";
 import "./explore.css";
 
@@ -181,6 +182,7 @@ function PapersTab({ initial, onOpen }: { initial: string; onOpen: (url: string)
           );
         })}
       </div>
+      <RetrievalPanel />
       <p className="cap footnote">Searches free, open scholarly indexes. No paid APIs, no account.</p>
     </div>
   );

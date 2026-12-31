@@ -127,13 +127,13 @@ test.describe("home", () => {
     await expect(start).toHaveCount(0);
   });
 
-  test("sends one board to Claude as text, and ticks the last step", async ({ page, context }) => {
+  test("exports one board as text, and ticks the last step", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/#/canvas/b-esp32");
-    await page.getByRole("button", { name: "Send to Claude" }).click();
-    const dialog = page.getByRole("dialog", { name: "Send to Claude" });
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /^Export “/ });
     await dialog.getByRole("textbox").fill("Say which code target the evidence favours.");
-    await dialog.getByRole("button", { name: "Copy for a chat" }).click();
+    await dialog.getByRole("button", { name: "Copy for chat", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain("ESP32 Node Programmer");

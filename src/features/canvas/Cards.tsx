@@ -3,12 +3,12 @@
  * matter, where it's from, and whether it's backed. State is always a shape or a word, never colour alone.
  */
 import { useMemo } from "react";
-import { useLocation, useNavigate } from "react-router";
 import { Asset, useStore } from "../../data/store";
 import { Icon, IconName } from "../../design/Icon";
 import { openExternal } from "../../lib/platform";
 import { isCredited } from "../../lib/search";
-import { readerHref } from "../../app/ReaderPanel";
+import { viaText } from "../../lib/conversion";
+import { useOpenReader } from "../../app/useOpenReader";
 
 const KIND: Record<string, { label: string; icon: IconName }> = {
   quote: { label: "Quote", icon: "text" },
@@ -21,7 +21,7 @@ const KIND: Record<string, { label: string; icon: IconName }> = {
 };
 
 const site = (a: Asset) => {
-  if (a.via) return a.via.replace(/^www\./, "");
+  if (viaText(a.via)) return viaText(a.via).replace(/^www\./, "");
   try {
     return a.source_url ? new URL(a.source_url).hostname.replace(/^www\./, "") : null;
   } catch {
@@ -31,10 +31,9 @@ const site = (a: Asset) => {
 
 /** Opens a source where it reads best: PDFs beside the board, everything else at its address. */
 export function useOpenSource() {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const openReader = useOpenReader();
   return (a: Asset) => {
-    if (a.kind === "pdf") navigate(readerHref(pathname, a.id));
+    if (a.kind === "pdf") openReader(a.id);
     else if (a.source_url) void openExternal(a.source_url);
   };
 }

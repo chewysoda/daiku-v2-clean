@@ -64,7 +64,6 @@ export function Hello() {
     const skip = () => finish();
     window.addEventListener("keydown", skip, { once: true });
     return () => window.removeEventListener("keydown", skip);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, off, gone]);
 
   if (!show || off || gone) return null;

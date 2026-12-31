@@ -10,7 +10,7 @@ test("the Reader opens beside the board and closes with Esc", async ({ page }) =
   await page.goto("/#/board/b-esp32?read=esp-paper");
   const panel = page.getByRole("complementary", { name: /^Reading / });
   await expect(panel).toBeVisible();
-  await expect(page.getByRole("button", { name: "ESP32 Node Programmer" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ESP32 Node Programmer", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(page).toHaveURL(/#\/board\/b-esp32$/);
@@ -184,6 +184,8 @@ test("packs: a new pack starts empty, and switching back brings the first one's 
 
 test("Ctrl+K finds words inside the work, not just names, and opens where they are", async ({ page }) => {
   await page.goto("/#/library");
+  // Wait for the app to be up: a key pressed before it has mounted goes nowhere.
+  await page.getByRole("figure").first().waitFor();
   await page.keyboard.press("Control+k");
   await page.getByLabel("Search or run a command").fill("several things at once");
   const hit = page.locator(".palette-row").filter({ hasText: "on a board" });

@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { useBufferedText } from "../../app/useBufferedText";
 import { useNavigate, useParams } from "react-router";
 import { selectRecords, useStore } from "../../data/store";
 import { Asset, RecordRow } from "../../data/types";
@@ -91,13 +92,15 @@ export function DraftEditor({ draftId }: { draftId: string }) {
   const update = useStore((s) => s.updateRecord);
   const box = useRef<HTMLTextAreaElement>(null);
   const [capture, setCapture] = useState<Capture | null>(null);
+  // Typed into locally and saved a moment later: long drafts stay quick to type in.
+  const { text: body, setText: setBody, flush } = useBufferedText(draft?.id, draft?.data.body ?? "", (id, text) => update<"draft">(id, { body: text }));
+  const shown = useDeferredValue(body);
 
   if (!draft) return <p className="draft-gone">This draft has been removed.</p>;
-  const setBody = (body: string) => update<"draft">(draft.id, { body });
   const insert = (block: string) => {
     if (box.current) applyEdit(box.current, (body, start, end) => blockEdit(body, start, end, block), setBody);
   };
-  const words = wordsIn(draft.data.body);
+  const words = wordsIn(shown);
 
   return (
     <div className="draft-work">
@@ -110,7 +113,7 @@ export function DraftEditor({ draftId }: { draftId: string }) {
           <Pill
             className="small"
             onClick={async () => {
-              const path = await saveText(`${safeFileName(draft.data.title)}.md`, `# ${draft.data.title}\n\n${draft.data.body}\n`, "Markdown", ["md"], "text/markdown");
+              const path = await saveText(`${safeFileName(draft.data.title)}.md`, `# ${draft.data.title}\n\n${body}\n`, "Markdown", ["md"], "text/markdown");
               if (path) toast("Draft saved as Markdown.");
             }}
           >
@@ -124,8 +127,9 @@ export function DraftEditor({ draftId }: { draftId: string }) {
             className="note-body draft-body"
             aria-label="Draft body"
             placeholder="Start writing. Markdown and $LaTeX$ both work, and anything in the panel on the right goes in with its credit."
-            value={draft.data.body}
+            value={body}
             onChange={(e) => setBody(e.target.value)}
+            onBlur={flush}
             onPaste={(e) => {
               const picture = pictureIn(e.clipboardData);
               if (picture) {
@@ -134,7 +138,7 @@ export function DraftEditor({ draftId }: { draftId: string }) {
               }
             }}
           />
-          <DraftPreview body={draft.data.body} assets={assets} />
+          <DraftPreview body={shown} assets={assets} />
         </div>
       </div>
       <ResearchPanel onInsert={insert} />

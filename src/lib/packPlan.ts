@@ -8,6 +8,7 @@ import { ProjectData, RecordRow, uid } from "../data/types";
 import { projectAssetIds } from "./projects";
 import { AppSpec, EMPTY_SPEC, parseSpec } from "./appSpec";
 import { isCredited } from "./search";
+import { groupBy, stanceOf } from "./studio";
 import { Deliverable, EMPTY_DELIVERABLE, parseDeliverable } from "./deliverable";
 
 /** "must" always goes in, like a pin. Anything without one is "normal". */
@@ -137,9 +138,11 @@ export function listPackItems(s: S): PackItem[] {
     items.push({ id: a.id, type: "source", title: a.title, meta: code ? `code · ${languageOf(a)}` : a.kind, flag: !isCredited(a) ? "no source yet" : unlicensed ? "no licence" : null });
   }
   for (const n of ofType(s, "note")) items.push({ id: n.id, type: "note", title: n.data.title, meta: plural(n.data.body.trim().split(/\s+/).filter(Boolean).length, "word"), flag: null });
+  const claimLinks = groupBy(s.evidence_links.filter((l) => l.target_type === "claim"), (l) => l.target_id);
   for (const c of s.claims) {
-    const count = s.evidence_links.filter((l) => l.target_type === "claim" && l.target_id === c.id).length;
-    items.push({ id: c.id, type: "claim", title: c.text, meta: count ? plural(count, "piece") + " of evidence" : "", flag: count ? null : "no evidence" });
+    const links = claimLinks.get(c.id) ?? [];
+    const count = links.length;
+    items.push({ id: c.id, type: "claim", title: c.text, meta: count ? plural(count, "piece") + " of evidence" : "", flag: links.some((l) => stanceOf(l) === "for") ? null : count ? "evidence against" : "no evidence" });
   }
   const interviewNotes = ofType(s, "interview_note").length;
   if (interviewNotes) items.push({ id: INTERVIEWS_ID, type: "interviews", title: "Interview notes", meta: `${plural(interviewNotes, "note")}, ${plural(ofType(s, "participant").length, "participant")}`, flag: null });

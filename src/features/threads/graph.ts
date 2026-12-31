@@ -1,13 +1,13 @@
 import { Asset, Board, BoardItem, Claim, Concept, Criterion, Decision, EvidenceLink, Score } from "../../data/types";
 import { isCredited } from "../../lib/search";
-import { stanceOf } from "../../lib/studio";
+import { byId, groupBy, stanceOf } from "../../lib/studio";
 
 export type NodeType = "board" | "section" | "source" | "note" | "claim" | "decision" | "concept";
 export interface GraphNode {
   id: string;
   label: string;
   type: NodeType;
-  /** Unsupported: an unsourced image, a claim with no evidence, a concept with guessed scores. */
+  /** Unsupported: an unsourced image, a claim with no evidence for it, a concept with guessed scores. */
   gap: boolean;
   route: string;
 }
@@ -55,8 +55,9 @@ export function buildGraph(d: GraphInput): { nodes: GraphNode[]; edges: GraphEdg
   }
   const onBoard = new Set(d.items.map((i) => i.asset_id));
   const used = new Set(d.links.map((l) => l.asset_id));
+  const pictured = new Set(d.concepts.map((c) => c.asset_id));
   for (const a of d.assets) {
-    if (onBoard.has(a.id) || used.has(a.id) || d.concepts.some((c) => c.asset_id === a.id)) asset(a);
+    if (onBoard.has(a.id) || used.has(a.id) || pictured.has(a.id)) asset(a);
   }
   const sections = d.items.filter((i) => i.kind === "section");
   for (const s of sections) {
@@ -69,11 +70,12 @@ export function buildGraph(d: GraphInput): { nodes: GraphNode[]; edges: GraphEdg
     });
     edge(`board:${s.board_id}`, `item:${s.id}`, "contains");
   }
+  const sectionsOn = groupBy(sections, (s) => s.board_id);
   /** A card belongs to the section its centre sits in, as on the board. Otherwise it belongs to the board. */
   const parentOf = (i: BoardItem) => {
     const cx = i.x + i.w / 2;
     const cy = i.y + i.h / 2;
-    const s = sections.find((s) => s.board_id === i.board_id && cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h);
+    const s = sectionsOn.get(i.board_id)?.find((s) => cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h);
     return s ? `item:${s.id}` : `board:${i.board_id}`;
   };
   for (const i of d.items) {
@@ -91,7 +93,7 @@ export function buildGraph(d: GraphInput): { nodes: GraphNode[]; edges: GraphEdg
       edge(parent, `item:${i.id}`, "contains");
     }
   }
-  const claimLinked = new Set(d.links.filter((l) => l.target_type === "claim").map((l) => l.target_id));
+  const claimLinked = new Set(d.links.filter((l) => l.target_type === "claim" && stanceOf(l) === "for").map((l) => l.target_id));
   for (const c of d.claims) {
     nodes.set(`claim:${c.id}`, {
       id: `claim:${c.id}`,
@@ -112,20 +114,22 @@ export function buildGraph(d: GraphInput): { nodes: GraphNode[]; edges: GraphEdg
     edge(`decision:${k.decision_id}`, `concept:${k.id}`, "compares");
     if (k.asset_id) edge(`concept:${k.id}`, `asset:${k.asset_id}`, "shown by");
   }
+  const scores = byId(d.scores);
   // A source against something is a different link from one for it, and each keeps the person's rating.
   for (const l of d.links) {
     const kind = stanceOf(l) === "against" ? "contradicts" : "supports";
     if (l.target_type === "claim") {
       edge(`asset:${l.asset_id}`, `claim:${l.target_id}`, kind, l.strength ?? null);
     } else {
-      const score = d.scores.find((s) => s.id === l.target_id);
+      const score = scores.get(l.target_id);
       if (score) edge(`asset:${l.asset_id}`, `concept:${score.concept_id}`, kind, l.strength ?? null);
     }
   }
+  const items = byId(d.items);
   // Canvas connectors between images become typed links here too.
   for (const c of d.items.filter((i) => i.kind === "connector")) {
     const end = (id?: string) => {
-      const it = d.items.find((i) => i.id === id);
+      const it = items.get(id ?? "");
       if (!it) return "";
       return it.kind === "image" ? `asset:${it.asset_id}` : `item:${it.id}`;
     };
@@ -138,14 +142,14 @@ export function buildGraph(d: GraphInput): { nodes: GraphNode[]; edges: GraphEdg
 /** Nodes within `depth` links of the start: Obsidian's "local graph". */
 export function neighbourhood(start: string, edges: GraphEdge[], depth: number): Set<string> {
   const out = new Set([start]);
-  let frontier = [start];
+  let frontier = new Set([start]);
   for (let d = 0; d < depth; d++) {
-    const next: string[] = [];
+    const next = new Set<string>();
     for (const e of edges) {
       for (const [a, b] of [[e.source, e.target], [e.target, e.source]]) {
-        if (frontier.includes(a) && !out.has(b)) {
+        if (frontier.has(a) && !out.has(b)) {
           out.add(b);
-          next.push(b);
+          next.add(b);
         }
       }
     }

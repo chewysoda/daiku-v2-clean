@@ -1,5 +1,6 @@
 import { Asset, AssetKind } from "../data/types";
 import { deltaE, hexToLab } from "./color";
+import { viaText } from "./conversion";
 
 /** Lower-cased words. "warm oak, soft curves" -> warm, oak, soft, curves */
 export const tokens = (q: string) => q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -67,7 +68,7 @@ export function filterAssets(assets: Asset[], f: LibraryFilter): Asset[] {
 
 export function creditLine(a: Pick<Asset, "title" | "credit" | "via" | "source_url">): string {
   const parts = [a.title, a.credit ? `© ${a.credit}` : "no source yet"];
-  if (a.via) parts.push(`via ${a.via}`);
+  if (viaText(a.via)) parts.push(`via ${viaText(a.via)}`);
   if (a.source_url) parts.push(a.source_url);
   return parts.join(" · ");
 }

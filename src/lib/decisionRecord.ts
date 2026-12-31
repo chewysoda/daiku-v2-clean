@@ -7,7 +7,7 @@ import { selectRecords, useStore } from "../data/store";
 import { Concept, Criterion, DecisionLogData, EvidenceLink, Score } from "../data/types";
 import { LabData, standing } from "./engineering";
 import { checkReadiness, Readiness, sourceTypeLabel, strengthOf } from "./readiness";
-import { ranking, weightedTotals } from "./scoring";
+import { weightedTotals } from "./scoring";
 import { isCredited } from "./search";
 import { stanceOf } from "./studio";
 
@@ -124,7 +124,8 @@ export function recordMarkdown(s: Parameters<typeof readinessFor>[0], decisionId
   const logs = decisionLogs(s, decisionId);
   const log = logs[logs.length - 1];
   const totals = weightedTotals(concepts.map((c) => c.id), criteria, scores);
-  const order = ranking(totals);
+  const top = Math.max(0, ...Object.values(totals));
+  const leaders = top > 0 ? concepts.filter((c) => top - totals[c.id] < 1e-9).map((c) => c.id) : [];
   const readiness = readinessFor(s, decisionId);
   const open = [...readiness.blockers, ...readiness.warnings];
   const verdict = readiness.status === "ready" ? "Ready: every readiness rule passes." : readiness.status === "notes" ? "Ready, with points to check." : "Not ready: there are problems to fix.";
@@ -149,7 +150,7 @@ ${criteria
     ]),
   )
   .join("\n")}
-${row(["Weighted total", "", ...concepts.map((c) => `${totals[c.id].toFixed(2)}${order[0] === c.id ? " (highest)" : ""}`)])}
+${row(["Weighted total", "", ...concepts.map((c) => `${totals[c.id].toFixed(2)}${leaders.includes(c.id) ? (leaders.length > 1 ? " (tied highest)" : " (highest)") : ""}`)])}
 
 ## Evidence
 

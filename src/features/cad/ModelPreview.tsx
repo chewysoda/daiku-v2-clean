@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { extension, loadModel } from "./CadViewer";
+import { disposeObject, disposeRenderer, extension, loadModel } from "./CadViewer";
 
 /**
  * A small live view of a 3D model: it turns slowly until someone drags it, and stops drawing while
@@ -47,7 +47,7 @@ export default function ModelPreview({ url, path, label }: { url: string; path: 
 
     void loadModel(url, ext)
       .then((m) => {
-        if (disposed) return;
+        if (disposed) return disposeObject(m);
         scene.add(m);
         const bounds = new THREE.Box3().setFromObject(m);
         const center = bounds.getCenter(new THREE.Vector3());
@@ -86,8 +86,7 @@ export default function ModelPreview({ url, path, label }: { url: string; path: 
       seen.disconnect();
       sized.disconnect();
       controls.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
+      disposeRenderer(renderer, scene);
     };
   }, [url, ext]);
 

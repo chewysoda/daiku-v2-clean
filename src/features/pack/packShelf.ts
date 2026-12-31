@@ -27,9 +27,12 @@ export function newPack(name: string, project: string, spec?: AppSpec) {
   write(next.shelf, next.live);
 }
 
+export function renamePackById(id: string, name: string) {
+  write(renamePack(parseShelf(useStore.getState().config.packs), id, name), null);
+}
+
 export function renameCurrentPack(name: string) {
-  const shelf = parseShelf(useStore.getState().config.packs);
-  write(renamePack(shelf, shelf.current, name), null);
+  renamePackById(parseShelf(useStore.getState().config.packs).current, name);
 }
 
 /** False when it's the last pack, which stays. */

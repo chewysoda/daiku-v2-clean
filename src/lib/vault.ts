@@ -8,7 +8,7 @@ import { fetchBytes } from "./saveFile";
 import { HISTORY_ID, INTERVIEWS_ID, PROGRESS_ID } from "./packPlan";
 import { evidenceMarkdown, evidenceRows } from "./decisionRecord";
 import { isCredited } from "./search";
-import { bibEntry, frontMatter, safeFileName, stanceOf, toCsv } from "./studio";
+import { bibEntry, frontMatter, groupBy, safeFileName, stanceOf, toCsv } from "./studio";
 import { fence, languageOf } from "./github";
 import { fullText, hasFullText } from "./fullText";
 
@@ -83,11 +83,12 @@ export async function vaultFiles(s: S, options: { attachments: boolean; fullText
   // Library items keep credit and source as properties.
   const usedSources = new Set<string>();
   const sourceNames = new Map<string, string>();
+  const highlights = groupBy(selectRecords(s.records, "highlight"), (h) => h.parent_id);
   for (const a of s.assets) {
     const name = uniquely(usedSources, safeFileName(a.title));
     sourceNames.set(a.id, name);
     const file = attachments.get(a.id);
-    const marks = selectRecords(s.records, "highlight", a.id).sort((x, y) => x.data.page - y.data.page);
+    const marks = [...(highlights.get(a.id) ?? [])].sort((x, y) => x.data.page - y.data.page);
     const marked = marks.length ? `\n## Highlights\n\n${marks.map((h) => `- p. ${h.data.page} (${h.data.kind}): ${h.data.text}`).join("\n")}\n` : "";
     paths.set(a.id, `Sources/${name}.md`);
     const bytes = async () => {
@@ -116,15 +117,16 @@ export async function vaultFiles(s: S, options: { attachments: boolean; fullText
 
   // Claims link to their evidence, and the relationship survives as a property.
   const usedClaims = new Set<string>();
+  const claimLinks = groupBy(s.evidence_links.filter((l) => l.target_type === "claim"), (l) => l.target_id);
   for (const c of s.claims) {
-    const own = s.evidence_links.filter((l) => l.target_type === "claim" && l.target_id === c.id);
+    const own = claimLinks.get(c.id) ?? [];
     const lines = own.map((l) => {
       const source = sourceNames.get(l.asset_id);
       return `- ${stanceOf(l) === "for" ? "supports" : "contradicts"}:: ${source ? `[[${source}]]` : "a source that isn't in this export"}${l.note ? ` (${l.note})` : ""}`;
     });
     const claimPath = `Claims/${uniquely(usedClaims, safeFileName(c.text))}.md`;
     paths.set(c.id, claimPath);
-    text(claimPath, frontMatter({ daiku_id: c.id, type: "claim", evidence_state: own.length ? "backed" : "assumption" }) + `\n# ${c.text}\n\n${lines.join("\n")}\n`);
+    text(claimPath, frontMatter({ daiku_id: c.id, type: "claim", evidence_state: own.some((l) => stanceOf(l) === "for") ? "backed" : own.length ? "contradicted" : "assumption" }) + `\n# ${c.text}\n\n${lines.join("\n")}\n`);
   }
 
   // Decisions: live analysis becomes a snapshot, frozen at export time, and says so.

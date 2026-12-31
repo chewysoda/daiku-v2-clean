@@ -6,7 +6,7 @@ import { Asset, Board, BoardItem, Claim, Concept, Criterion, Decision, EvidenceL
 import { buildGraph } from "../features/threads/graph";
 import { strengthOf } from "./readiness";
 import { isCredited } from "./search";
-import { claimStrength, stanceOf } from "./studio";
+import { byId, claimStrength, groupBy, stanceOf } from "./studio";
 
 export interface MapInput {
   boards: Board[];
@@ -51,9 +51,11 @@ export function unsupportedIn(s: MapInput): { claims: Claim[]; scores: { concept
 }
 
 export function mapMarkdown(s: MapInput): string {
-  const assetOf = (id: string) => s.assets.find((a) => a.id === id);
+  const assets = byId(s.assets);
+  const boards = byId(s.boards);
+  const claimLinks = groupBy(s.evidence_links.filter((l) => l.target_type === "claim"), (l) => l.target_id);
   const source = (l: EvidenceLink) => {
-    const a = assetOf(l.asset_id);
+    const a = assets.get(l.asset_id);
     if (!a) return null;
     const rating = strengthOf(l);
     const notes = [rating ? `rated ${rating}` : "not rated", ...(isCredited(a) ? [] : ["no credit yet"]), ...(oneLine(l.limitation ?? "") ? [`limit: ${oneLine(l.limitation ?? "")}`] : [])];
@@ -90,11 +92,11 @@ export function mapMarkdown(s: MapInput): string {
 
   if (s.claims.length) lines.push("## Claims", "");
   for (const c of s.claims) {
-    const links = s.evidence_links.filter((l) => l.target_type === "claim" && l.target_id === c.id);
+    const links = claimLinks.get(c.id) ?? [];
     const forLinks = links.filter((l) => stanceOf(l) === "for");
     const against = links.filter((l) => stanceOf(l) === "against");
     const strength = claimStrength(forLinks.length, against.length, forLinks.map((l) => l.strength));
-    const board = s.boards.find((b) => b.id === c.board_id);
+    const board = boards.get(c.board_id ?? "");
     lines.push(`- **${oneLine(c.text)}**: ${forLinks.length ? strength : against.length ? "**unsupported**, and a source is against it" : "**unsupported**"}${board ? ` (on board ${board.name})` : ""}`);
     if (forLinks.length) lines.push(`  - For: ${sources(forLinks).join("; ")}`);
     if (against.length) lines.push(`  - Against: ${sources(against).join("; ")}`);

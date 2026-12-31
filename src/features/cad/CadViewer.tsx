@@ -23,6 +23,27 @@ interface SceneApi {
 
 export const extension = (path: string) => /\.([a-z0-9]+)(?:$|\?)/i.exec(path)?.[1]?.toLowerCase() ?? "";
 
+/** Frees what a model holds on the GPU. renderer.dispose() alone leaves geometry, materials and textures behind. */
+export function disposeObject(root: THREE.Object3D) {
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+      material.dispose();
+    }
+  });
+}
+
+/** Tears a viewer down fully, so remounting doesn't pile up WebGL contexts until Chromium drops the oldest. */
+export function disposeRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  disposeObject(scene);
+  renderer.dispose();
+  renderer.forceContextLoss();
+  renderer.domElement.remove();
+}
+
 export async function loadModel(url: string, ext: string): Promise<THREE.Object3D> {
   const bytes = await fetchBytes(url);
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -119,7 +140,7 @@ export default function CadViewer() {
 
     void loadModel(url, ext)
       .then((m) => {
-        if (disposed) return;
+        if (disposed) return disposeObject(m);
         model = m;
         scene.add(m);
         const bounds = new THREE.Box3().setFromObject(m);
@@ -161,8 +182,7 @@ export default function CadViewer() {
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
+      disposeRenderer(renderer, scene);
       api.current = null;
     };
   }, [url, ext, isStep]);

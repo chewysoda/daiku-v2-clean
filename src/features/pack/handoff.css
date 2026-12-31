@@ -191,3 +191,72 @@
 .model-preview:active { cursor: grabbing; }
 .model-preview canvas { display: block; }
 .model-preview-note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 12px; }
+
+/* --- Brief: more detail, open questions ------------------------------------- */
+.ho-more { grid-column: 1 / -1; }
+.ho-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--c-text-secondary); padding: 4px 0 10px; }
+.ho-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--c-assumption-tint); color: var(--c-assumption-text); }
+.ho-qlist { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; }
+
+/* --- What the AI would have to guess ---------------------------------------- */
+.ho-brief-check { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--c-hairline); }
+.spec-check { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.spec-gaps, .spec-vague { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; }
+.spec-gaps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.spec-gaps li > span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--c-assumption-text); vertical-align: middle; }
+.spec-vague li { color: var(--c-text-secondary); }
+.spec-vague b { color: var(--c-text); font-weight: 600; }
+.spec-help { display: block; font-size: 12.5px; line-height: 1.45; color: var(--c-text-muted); margin: -2px 0 2px; }
+
+/* --- Views, grouped in the order the work happens ---------------------------- */
+.ho-tabs { gap: 4px; }
+.ho-tab-group { display: flex; align-items: center; gap: 2px; }
+.ho-tab-group + .ho-tab-group { padding-left: 6px; margin-left: 2px; box-shadow: inset 1px 0 0 var(--c-hairline); }
+.ho-tab-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-caption); padding: 0 6px 0 4px; }
+
+/* --- Build plan: decisions and tasks --------------------------------------- */
+.bp { display: flex; flex-direction: column; gap: 16px; }
+.bp-sec { display: flex; flex-direction: column; gap: 12px; }
+.bp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bp-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--c-hairline); }
+.bp-item.sel { box-shadow: inset 0 0 0 2px var(--c-selection); }
+.bp-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bp-line b { font-size: 14px; font-weight: 600; flex: 1 1 200px; min-width: 0; }
+.bp-badge { font-size: 11.5px; font-weight: 600; height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 6px; background: var(--c-surface-sunk); color: var(--c-text-secondary); box-shadow: inset 0 0 0 1px var(--c-hairline); }
+.bp-badge.guess { background: var(--c-assumption-tint); color: var(--c-assumption-text); box-shadow: none; }
+.bp-badge.hard { background: var(--c-conflict-tint); color: var(--c-conflict-text); box-shadow: none; }
+.bp-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-radius: var(--radius-control); background: var(--c-surface-sunk); }
+.bp-form .wide { grid-column: 1 / -1; }
+.bp-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.bp-form textarea, .bp-form select { font-size: 13.5px; }
+.bp-form select[multiple] { min-height: 92px; }
+.bp-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bp-notice { padding: 10px 12px; border-radius: var(--radius-control); font-size: 13.5px; background: var(--c-conflict-tint); color: var(--c-conflict-text); box-shadow: inset 0 0 0 1px var(--c-conflict); }
+.bp-notice.soft { background: var(--c-assumption-tint); color: var(--c-assumption-text); box-shadow: inset 0 0 0 1px var(--c-assumption); }
+.bp-notice ul { margin: 4px 0 0; padding-left: 18px; }
+.bp-ctx { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--c-surface); box-shadow: inset 0 0 0 1px var(--c-hairline); }
+.bp-text { width: 100%; min-height: 220px; font: 12.5px/1.55 var(--font-mono); }
+.bp-sizes { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .bp-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Conversations and handback (v2.1 Phase 2, items 7-8) ─────────────────────────────────────── */
+.hb-page { display: flex; flex-direction: column; gap: 16px; }
+.hb-field { display: flex; flex-direction: column; gap: 4px; }
+.hb-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; flex-wrap: wrap; }
+.hb-mode { margin: 0; font-size: 13.5px; }
+.hb-view, .hb-preview { display: flex; flex-direction: column; gap: 8px; }
+.hb-preview { padding: 12px 14px; border-radius: var(--radius-control); background: var(--c-surface-sunk); box-shadow: inset 0 0 0 1px var(--c-hairline); }
+.hb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.hb-export { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.hb-note, .hb-next { margin: 0; }
+.hb-tag { white-space: nowrap; }
+.hb-fail { color: #B3261E; }
+:root[data-theme="dark"] .hb-fail { color: #F2928A; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hb-fail { color: #F2928A; } }
+.hb-resume { border-left: 3px solid var(--c-selection); }
+.bp-pick { border: 0; margin: 0; padding: 0; min-width: 0; }
+.bp-pickbox { max-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; background: var(--c-surface); box-shadow: inset 0 0 0 1px var(--c-hairline); }
+.bp-check { display: flex; flex-direction: row !important; align-items: center; gap: 8px; font-size: 13px; }
+.bp-block { display: flex; flex-direction: column; gap: 6px; }
+.bp-old > summary { cursor: pointer; font-size: 13px; color: var(--c-text-secondary); }
+.bp-none { margin: 0; }

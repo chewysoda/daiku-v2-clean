@@ -134,7 +134,7 @@ export function PaletteTools({
             </button>
           </div>
           <pre>{paletteAsCode(name, colours, format)}</pre>
-          <p className="cap">These tokens also go into DESIGN.md when you hand this board to Claude.</p>
+          <p className="cap">These tokens also go into DESIGN.md when you export this board.</p>
         </div>
       )}
     </div>

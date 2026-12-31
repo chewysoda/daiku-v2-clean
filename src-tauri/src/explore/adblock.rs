@@ -217,16 +217,15 @@ mod platform {
 
             // WebView2's built-in tracker blocking (the same lists Edge uses). Best effort: older
             // runtimes don't have profiles.
-            if let Ok(core13) = core.cast::<ICoreWebView2_13>() {
-                if let Ok(profile) = unsafe { core13.Profile() } {
-                    if let Ok(profile3) = profile.cast::<ICoreWebView2Profile3>() {
-                        let _ = unsafe {
-                            profile3.SetPreferredTrackingPreventionLevel(
-                                COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
-                            )
-                        };
-                    }
-                }
+            if let Ok(core13) = core.cast::<ICoreWebView2_13>()
+                && let Ok(profile) = unsafe { core13.Profile() }
+                && let Ok(profile3) = profile.cast::<ICoreWebView2Profile3>()
+            {
+                let _ = unsafe {
+                    profile3.SetPreferredTrackingPreventionLevel(
+                        COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
+                    )
+                };
             }
 
             // Prefer the filter that also sees iframes and workers, which is where most ads live.

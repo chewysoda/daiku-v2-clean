@@ -116,7 +116,7 @@ test("a pasted link goes to the browser pane, which explains itself outside the 
 test.describe("canvas", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/#/canvas/b-esp32");
-    await expect(page.getByRole("button", { name: "ESP32 Node Programmer" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "ESP32 Node Programmer", exact: true })).toBeVisible();
   });
 
   test("renders the seeded board with provenance marks", async ({ page }) => {
@@ -245,7 +245,7 @@ test("Threads keeps the same graph when filtering, and restores it", async ({ pa
   const count = () =>
     graph.evaluate((el) => (el as unknown as { _cyreg: { cy: { nodes(): { length: number } } } })._cyreg.cy.nodes().length);
   const all = await count();
-  await graph.evaluate((el) => ((el as unknown as { _mark: unknown })._mark = (el as unknown as { _cyreg: { cy: unknown } })._cyreg.cy));
+  await graph.evaluate((el) => void ((el as unknown as { _mark: unknown })._mark = (el as unknown as { _cyreg: { cy: unknown } })._cyreg.cy));
   await page.getByRole("button", { name: "Canvases", exact: true }).click();
   await expect.poll(count).toBeLessThan(all);
   await page.getByRole("button", { name: "All", exact: true }).click();
@@ -281,7 +281,7 @@ test("Present steps through sections", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("heading", { name: "Editor" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "ESP32 Node Programmer" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ESP32 Node Programmer", exact: true })).toBeVisible();
 });
 
 test("the command palette navigates and searches", async ({ page }) => {

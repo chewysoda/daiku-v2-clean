@@ -4,7 +4,7 @@ import { selectRecords, useStore } from "../../data/store";
 import { Concept, RecordRow, RequirementData } from "../../data/types";
 import { Icon } from "../../design/Icon";
 import { ConfirmDialog, Pill, PromptDialog } from "../../design/primitives";
-import { bomMass, convergenceStep, LabData, meets, partMass, requirementValue, runCalc, safetyFactor, standing, targetText, Verdict } from "../../lib/engineering";
+import { bomMass, convergenceStep, LabData, meets, nextCode, partMass, requirementValue, runCalc, safetyFactor, standing, targetText, Verdict } from "../../lib/engineering";
 import { matrixTotals } from "../../lib/decisionRecord";
 import { ranking } from "../../lib/scoring";
 import { pickAndImport } from "../library/importing";
@@ -448,7 +448,7 @@ export function Requirements() {
           </Pill>
         </aside>
       </div>
-      {adding && decision && <RequirementDialog decisionId={decision.id} nextCode={`R${reqs.length + 1}`} onClose={() => setAdding(false)} />}
+      {adding && decision && <RequirementDialog decisionId={decision.id} nextCode={nextCode("R", reqs.map((r) => r.data.code))} onClose={() => setAdding(false)} />}
     </Shell>
   );
 }
@@ -488,8 +488,31 @@ function CalcCard({ row }: { row: RecordRow<"calc"> }) {
           {result.error}
         </b>
       )}
-      <span className="cap">{result.ok ? "units checked" : "not calculated"} · {d.basis || "no basis stated"}</span>
+      <label className="calc-input">
+        <span className="cap">result in</span>
+        <input className="cell-input mono" aria-label={`${d.code} result unit`} value={d.unit} onChange={(e) => update<"calc">(row.id, { unit: e.target.value })} />
+      </label>
+      <label className="calc-input">
+        <span className="cap">basis</span>
+        <input className="cell-input" aria-label={`${d.code} basis`} placeholder="no basis stated" value={d.basis} onChange={(e) => update<"calc">(row.id, { basis: e.target.value })} />
+      </label>
+      <span className="cap">{result.ok ? "units checked" : "not calculated"}</span>
     </article>
+  );
+}
+
+function PartField({ row, field, label }: { row: RecordRow<"part">; field: "material" | "qty" | "cost" | "basis"; label: string }) {
+  const update = useStore((s) => s.updateRecord);
+  // A text area, so a long value wraps instead of being cut off.
+  return (
+    <textarea
+      className="cell-input part-field"
+      rows={1}
+      aria-label={`${row.data.name} ${label}`}
+      placeholder="–"
+      value={row.data[field]}
+      onChange={(e) => update<"part">(row.id, { [field]: e.target.value.replace(/\n/g, " ") })}
+    />
   );
 }
 
@@ -504,7 +527,8 @@ export function PropertiesBom() {
   const rows = parts.filter((p) => p.data.concept_id === concept?.id);
   const total = bomMass(rows.map((p) => p.data), lab.calcs);
   const massReq = requirements.find((r) => r.data.source === "bom_mass");
-  const massVerdict = massReq ? meets(massReq.data, total) : null;
+  const massValue = massReq && concept ? requirementValue(massReq.data, concept.id, lab).value : null;
+  const massVerdict = massReq ? meets(massReq.data, massValue) : null;
   const calcData = lab.calcs;
 
   return (
@@ -550,7 +574,7 @@ export function PropertiesBom() {
         </div>
         {massReq && (
           <span className={`req-chip ${massVerdict}`} data-testid="bom-verdict">
-            mass {fmt(total, "kg")} · {massReq.data.code} limit {massReq.data.max} {massVerdict === "open" ? "○" : MARK[massVerdict ?? "open"]}
+            mass {fmt(massValue, massReq.data.unit || "kg")} · {massReq.data.code} target {targetText(massReq.data)} {massVerdict === "open" ? "○" : MARK[massVerdict ?? "open"]}
           </span>
         )}
       </div>
@@ -561,8 +585,8 @@ export function PropertiesBom() {
               <th>Part</th>
               <th>Material</th>
               <th>Qty / size</th>
-              <th>Mass</th>
-              <th>Unit cost</th>
+              <th>Total mass (kg)</th>
+              <th>Unit cost (₹)</th>
               <th>Basis</th>
               <th aria-label="Row actions" />
             </tr>
@@ -573,11 +597,25 @@ export function PropertiesBom() {
               return (
                 <tr key={p.id}>
                   <td>{p.data.name}</td>
-                  <td>{p.data.material}</td>
-                  <td className="mono">{p.data.qty}</td>
+                  <td>
+                    <PartField row={p} field="material" label="material" />
+                  </td>
                   <td className="mono">
+                    <PartField row={p} field="qty" label="quantity or size" />
+                  </td>
+                  <td className="mono">
+                    {calcs.length > 0 && (
+                      <select className="cell-input mass-source" aria-label={`${p.data.name} mass source`} value={p.data.calc_id ?? ""} onChange={(e) => update<"part">(p.id, { calc_id: e.target.value || null })}>
+                        <option value="">typed in</option>
+                        {calcs.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.data.code}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     {p.data.calc_id ? (
-                      fmt(mass, "kg")
+                      <span>{fmt(mass, "kg")}</span>
                     ) : (
                       <input
                         className="cell-input mono weight"
@@ -589,10 +627,14 @@ export function PropertiesBom() {
                       />
                     )}
                   </td>
-                  <td className="mono">{p.data.cost ? `₹${p.data.cost}` : "–"}</td>
+                  <td className="mono">
+                    <PartField row={p} field="cost" label="unit cost" />
+                  </td>
                   <td>
                     {/* An estimate is an assumption, so it carries the assumption mark. */}
-                    <span className={`tag ${p.data.basis === "estimate" ? "assume" : ""}`}>{p.data.basis || "no basis"}</span>
+                    <span className={`tag basis ${p.data.basis === "estimate" ? "assume" : ""}`}>
+                      <PartField row={p} field="basis" label="basis" />
+                    </span>
                   </td>
                   <td className="row-x">
                     <button type="button" aria-label={`Remove ${p.data.name}`} onClick={() => remove(p.id)}>
@@ -647,7 +689,7 @@ export function PropertiesBom() {
           action="Add"
           onClose={() => setDialog(null)}
           onSubmit={(title) => {
-            add("calc", decision.id, { code: `C${calcs.length + 1}`, title, inputs: [{ name: "a", expr: "1 m" }, { name: "b", expr: "2 m" }], formula: "a * b", unit: "m^2", basis: "" });
+            add("calc", decision.id, { code: nextCode("C", calcs.map((c) => c.data.code)), title, inputs: [{ name: "a", expr: "1 m" }, { name: "b", expr: "2 m" }], formula: "a * b", unit: "m^2", basis: "" });
             setDialog(null);
           }}
         />
@@ -699,6 +741,17 @@ export function Simulate() {
           <>
             <span className="cap">{run.data.status}</span>
             <h2 className="fr side-title">{run.data.name}</h2>
+            <label className="lbl">
+              <span className="cap">concept tested</span>
+              <select className="field" value={run.data.concept_id} onChange={(e) => update<"sim_run">(run.id, { concept_id: e.target.value })}>
+                {!concepts.some((c) => c.id === run.data.concept_id) && <option value={run.data.concept_id}>removed</option>}
+                {concepts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="lbl">
               <span className="cap">solver</span>
               <input className="field" value={run.data.solver} onChange={(e) => update<"sim_run">(run.id, { solver: e.target.value })} />

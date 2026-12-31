@@ -10,6 +10,8 @@ export interface Repo {
   /** Many rows of one table in as few round trips as possible. */
   putMany<T extends TableName>(table: T, rows: Tables[T][]): Promise<void>;
   del(table: TableName, id: string): Promise<void>;
+  /** Many rows of one table, by id, in as few round trips as possible. */
+  delMany(table: TableName, ids: string[]): Promise<void>;
   /** Every row of a table, for restoring a backup. */
   clear(table: TableName): Promise<void>;
   /** Asset ids matching a text query, best match first. */
@@ -59,7 +61,9 @@ class SqliteRepo implements Repo {
     for (const row of rows) {
       const data = encode(row as object);
       const shape = Object.keys(data).join(",");
-      groups.set(shape, [...(groups.get(shape) ?? []), data]);
+      const group = groups.get(shape);
+      if (group) group.push(data);
+      else groups.set(shape, [data]);
     }
     for (const [shape, group] of groups) {
       const cols = shape.split(",");
@@ -84,6 +88,13 @@ class SqliteRepo implements Repo {
 
   async del(table: TableName, id: string) {
     await this.db.execute(`DELETE FROM ${table} WHERE id = $1`, [id]);
+  }
+
+  async delMany(table: TableName, ids: string[]) {
+    for (let start = 0; start < ids.length; start += 30000) {
+      const chunk = ids.slice(start, start + 30000);
+      await this.db.execute(`DELETE FROM ${table} WHERE id IN (${chunk.map((_, i) => `$${i + 1}`).join(", ")})`, chunk);
+    }
   }
 
   async clear(table: TableName) {
@@ -145,7 +156,10 @@ export class MemoryRepo implements Repo {
     this.flush();
   }
   async del(table: TableName, id: string) {
-    this.data.get(table)!.delete(id);
+    await this.delMany(table, [id]);
+  }
+  async delMany(table: TableName, ids: string[]) {
+    for (const id of ids) this.data.get(table)!.delete(id);
     this.flush();
   }
   async clear(table: TableName) {

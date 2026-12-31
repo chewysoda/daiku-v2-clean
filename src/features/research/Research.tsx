@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useNavigate, useSearchParams } from "react-router";
 import { selectRecords, useStore } from "../../data/store";
 import { Claim } from "../../data/types";
@@ -11,6 +11,7 @@ import { claimStrength, parseInterviewNotes, parseWikiLinks, stanceOf } from "..
 import { isUnresolvedConflict } from "../../lib/readiness";
 import { EvidenceCard } from "../lab/EvidenceCard";
 import { blockEdit } from "../../lib/noteEdit";
+import { useBufferedText } from "../../app/useBufferedText";
 import { applyEdit, Capture, CaptureDialog, NoteToolbar, pictureIn } from "./NoteTools";
 import "../studio.css";
 
@@ -405,6 +406,9 @@ export function Notes() {
   const bodyBox = useRef<HTMLTextAreaElement>(null);
   const [capture, setCapture] = useState<Capture | null>(null);
   const [dropping, setDropping] = useState(false);
+  // Typed into locally and saved a moment later, so a long note stays quick to type in.
+  const { text: body, setText: setBody, flush: flushBody } = useBufferedText(note?.id, note?.data.body ?? "", (id, text) => update<"note">(id, { body: text }));
+  const shownBody = useDeferredValue(body);
 
   const open = (title: string) => {
     const hit = notes.find((n) => n.data.title.toLowerCase() === title.toLowerCase());
@@ -419,7 +423,7 @@ export function Notes() {
     if (concept) return { label: "concept", to: `/decide/${concept.decision_id}` };
     return null;
   };
-  const outgoing = note ? parseWikiLinks(note.data.body) : [];
+  const outgoing = note ? parseWikiLinks(shownBody) : [];
   const backlinks = note
     ? notes.filter((n) => n.id !== note.id && parseWikiLinks(n.data.body).some((l) => l.target.toLowerCase() === note.data.title.toLowerCase()))
     : [];
@@ -449,13 +453,14 @@ export function Notes() {
           <>
             <div className="note-edit">
               <input className="note-title fr" aria-label="Note title" value={note.data.title} onChange={(e) => update<"note">(note.id, { title: e.target.value })} />
-              <NoteToolbar box={bodyBox} onBody={(body) => update<"note">(note.id, { body })} onCapture={setCapture} />
+              <NoteToolbar box={bodyBox} onBody={setBody} onCapture={setCapture} />
               <textarea
                 ref={bodyBox}
                 className={`note-body ${dropping ? "dropping" : ""}`}
                 aria-label="Note body"
-                value={note.data.body}
-                onChange={(e) => update<"note">(note.id, { body: e.target.value })}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                onBlur={flushBody}
                 onPaste={(e) => {
                   const picture = pictureIn(e.clipboardData);
                   if (picture) {
@@ -479,11 +484,11 @@ export function Notes() {
                   }
                 }}
               />
-              {(hasMath(note.data.body) || hasMarkdown(note.data.body)) && (
+              {(hasMath(shownBody) || hasMarkdown(shownBody)) && (
                 // Focusable, so a long preview can be scrolled from the keyboard.
                 <div className="note-preview" data-testid="note-preview" tabIndex={0} role="region" aria-label="Note preview">
                   <span className="cap">preview</span>
-                  <MarkdownText text={note.data.body} />
+                  <MarkdownText text={shownBody} />
                 </div>
               )}
             </div>
@@ -530,7 +535,7 @@ export function Notes() {
           onClose={() => setCapture(null)}
           onInsert={(block) => {
             setCapture(null);
-            if (bodyBox.current) applyEdit(bodyBox.current, (body, start, end) => blockEdit(body, start, end, block), (body) => update<"note">(note.id, { body }));
+            if (bodyBox.current) applyEdit(bodyBox.current, (body, start, end) => blockEdit(body, start, end, block), setBody);
           }}
         />
       )}

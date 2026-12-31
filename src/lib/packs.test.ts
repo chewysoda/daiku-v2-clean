@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPack, deletePack, EMPTY_LIVE, FIRST_PACK_ID, Live, packsFor, parseShelf, specFrom, switchTo, templateFrom, BUILT_IN_TEMPLATES } from "./packs";
+import { createPack, deletePack, EMPTY_LIVE, FIRST_PACK_ID, Live, packsFor, parseShelf, renamePack, specFrom, switchTo, templateFrom, BUILT_IN_TEMPLATES } from "./packs";
 import { parsePlan } from "./packPlan";
 import { EMPTY_SPEC } from "./appSpec";
 
@@ -52,5 +52,15 @@ describe("packs", () => {
     const t = templateFrom({ ...EMPTY_SPEC, name: "Pin checker", must: "Typed ports" }, "t1", "  ");
     expect(t.spec).toEqual({ must: "Typed ports" });
     expect(t.name).toBe("My template");
+  });
+
+  it("renames by id without touching the pack that is out", () => {
+    const a = createPack(parseShelf(""), EMPTY_LIVE, "a", "Alpha", "").shelf;
+    const b = createPack(a, EMPTY_LIVE, "b", "Beta", "").shelf;
+    expect(b.current).toBe("b");
+    const renamed = renamePack(b, "a", "Renamed");
+    expect(renamed.list.find((p) => p.id === "a")?.name).toBe("Renamed");
+    expect(renamed.list.find((p) => p.id === "b")?.name).toBe("Beta");
+    expect(renamed.current).toBe("b");
   });
 });

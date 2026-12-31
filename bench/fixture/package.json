@@ -1,0 +1,9 @@
+{
+  "name": "notes-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tiny notes CLI used to compare runs. No dependencies.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

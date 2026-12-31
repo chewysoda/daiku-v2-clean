@@ -190,6 +190,12 @@ export class GraphMotion {
     cancelAnimationFrame(this.frameId);
   }
 
+  /** The theme changed: the overlay draws in the new colours from the next frame. */
+  setColors(colors: MotionColors) {
+    this.colors = colors;
+    this.kick();
+  }
+
   resize() {
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
