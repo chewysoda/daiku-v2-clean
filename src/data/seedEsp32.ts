@@ -247,7 +247,7 @@ const board_items: BoardItem[] = [
   item("espi-n2", "sticky", 1230, 240, 240, 150, null, { text: "Wrong wires are refused with a reason, never silently." }),
   item("espi-n3", "sticky", 870, 420, 600, 110, null, { text: "Ports are typed: event, digital, analog, number. Colour plus shape, never colour alone." }),
   // Decisions
-  item("espi-t1", "text", 870, 700, 600, 80, null, { text: "Which code target first? Arduino leads, but two of its scores are guesses." }),
+  item("espi-t1", "text", 870, 700, 600, 80, null, { text: "Which code target first? Arduino leads, but four of its scores are guesses." }),
   item("espi-cl3", "sticky", 870, 820, 330, 160, null, { claim: "esp-c3", text: "Beginners will prefer Arduino-style code over ESP-IDF" }),
   item("espi-n8", "sticky", 1230, 820, 240, 160, null, { text: "Test this with five makers before it decides anything." }),
   // Code generation
@@ -452,7 +452,7 @@ Arduino C++ leads the decision. Its one command-line tool compiles and uploads, 
 
 ## Still open
 
-Two of Arduino's scores are guesses until five makers have tried it.`,
+Four of Arduino's scores are guesses until five makers have tried it.`,
   }),
   // Highlights in the sample study notes, as the Reader saves them.
   rec("esph-1", "highlight", ESP_PAPER, { asset_id: ESP_PAPER, page: 2, kind: "supports", text: "Generated code was easier to follow when each node became one function and the main loop used a millis() scheduler instead of delay().", rects: [{ x: 0.115, y: 0.326, w: 0.77, h: 0.022 }, { x: 0.115, y: 0.348, w: 0.5, h: 0.022 }], claim_id: "esp-c4" }),
