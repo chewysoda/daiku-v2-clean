@@ -74,7 +74,6 @@ export function newAsset(fields: Partial<Asset> & Pick<Asset, "kind" | "title">)
   };
 }
 
-/** Copies files from anywhere on disk into the library. Returns the assets created. */
 /** What an imported SVG says about itself, read before it's placed so that it lands the right shape. */
 async function svgDetails(filePath: string) {
   const text = await (await fetch(mediaUrl({ file_path: filePath, preview: null })!)).text();
@@ -82,15 +81,17 @@ async function svgDetails(filePath: string) {
   return svgInfo(text);
 }
 
+/** Copies files from anywhere on disk into the library. Returns the assets created. */
 export async function importPaths(paths: string[]): Promise<Asset[]> {
   const created: Asset[] = [];
-  const { assets, putAsset } = useStore.getState();
+  const { putAsset } = useStore.getState();
   for (const path of paths) {
     try {
       const stored = await native.importFile(path);
-      const existing = assets.find((a) => a.file_path === stored.file_path);
+      // Read fresh on every pass: two copies of one file in the same drop land on the same path.
+      const existing = useStore.getState().assets.find((a) => a.file_path === stored.file_path);
       if (existing) {
-        created.push(existing);
+        if (!created.includes(existing)) created.push(existing);
         continue;
       }
       const details = isVectorPath(path) ? await svgDetails(stored.file_path) : null;

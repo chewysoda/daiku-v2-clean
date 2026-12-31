@@ -21,7 +21,26 @@ export interface PaneBounds {
 /** Images the web view can't show itself, which get a PNG preview beside the original. */
 export const needsPreview = (path: string | null | undefined) => !!path && /\.(tiff?|heic|heif|jxr|wdp|hdp|dng)$/i.test(path);
 
+export interface RepoFileInfo {
+  path: string;
+  size: number;
+}
+export interface RepoInfo {
+  root: string;
+  revision: string | null;
+  branch: string | null;
+  files: RepoFileInfo[];
+  skipped_counts: { dependencies: number; generated: number; secrets: number; binary: number; large: number };
+  conventions: { package_scripts: string[]; has_readme: boolean; has_tests: boolean; languages: { ext: string; files: number }[] };
+  /** The walk stopped at its entry limit, so the list is partial. */
+  truncated: boolean;
+}
+
 export const native = {
+  /** A bounded, local walk of a repository, with dependencies, build output, secrets and binaries left out. */
+  repoInspect: (path: string) => invoke<RepoInfo>("repo_inspect", { path }),
+  /** One file from the repository, under the same skip rules, at most 64 KB. */
+  repoRead: (root: string, rel: string, maxBytes: number) => invoke<string>("repo_read", { root, rel, maxBytes }),
   imagePreview: (path: string) => invoke<string>("library_image_preview", { path }),
   libraryDefaultDir: () => invoke<string>("library_default_dir"),
   librarySetDir: (path: string) => invoke<void>("library_set_dir", { path }),
@@ -36,7 +55,11 @@ export const native = {
   githubGet: (url: string) => invoke<string>("github_get", { url }),
   /** Ollama on this computer, at one of the few paths Extract uses. A body means POST. */
   localModel: (path: string, body: string | null) => invoke<string>("local_model_call", { path, body }),
-  updatesEnabled: () => invoke<boolean>("updates_enabled"),
+  /** Microsoft's MarkItDown command line, when it is installed: its version, or null. */
+  markitdownAvailable: () => invoke<string | null>("markitdown_available"),
+  /** Markdown from a file in the library, read by MarkItDown. */
+  markitdownConvert: (path: string) => invoke<string>("markitdown_convert", { path }),
+  updatesEnabled:() => invoke<boolean>("updates_enabled"),
   windowMaterial: () => invoke<"mica" | "solid">("window_material"),
   exploreOpen: (tab: number, url: string, bounds: PaneBounds) => invoke<void>("explore_open", { tab, url, bounds }),
   exploreShow: (tab: number, bounds: PaneBounds) => invoke<void>("explore_show", { tab, bounds }),
@@ -55,8 +78,9 @@ export const native = {
 
 /** The displayable URL for an asset, or null when there's nothing to show (links, for example). */
 export function mediaUrl(asset: Pick<Asset, "file_path" | "preview">): string | null {
-  // A preview is a blob or a bundled file, such as the example's pictures in public/samples.
-  if (asset.preview && /^(blob:|\/)/.test(asset.preview)) return asset.preview;
+  // A preview is a blob, an inline picture (what the browser preview keeps for a paste, since a blob: URL
+  // dies on reload) or a bundled file, such as the example's pictures in public/samples. Never a web URL.
+  if (asset.preview && /^(blob:|data:image\/|\/)/.test(asset.preview)) return asset.preview;
   if (asset.file_path) {
     const shown = needsPreview(asset.file_path) ? `${asset.file_path}.preview.png` : asset.file_path;
     return isTauri ? convertFileSrc(shown) : shown;

@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useStore } from "../data/store";
 import { Icon } from "../design/Icon";
 import { searchContent } from "../lib/contentSearch";
-import { readerHref } from "./ReaderPanel";
+import { readerHref, rememberOpener } from "../lib/readerUrl";
 
 interface Command {
   label: string;
@@ -21,7 +21,7 @@ const HIT_LABEL = { source: "source", claim: "claim", note: "note", draft: "draf
 
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const boards = useStore((s) => s.boards);
   const decisions = useStore((s) => s.decisions);
   const [query, setQuery] = useState("");
@@ -80,9 +80,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       label: h.title,
       hint: HIT_LABEL[h.kind],
       snippet: h.snippet,
-      run: () => navigate(h.read ? readerHref(pathname, h.to) : h.to),
+      run: () => {
+        if (!h.read) return navigate(h.to);
+        rememberOpener(h.to, null);
+        navigate(readerHref(pathname, search, h.to));
+      },
     }));
-  }, [trimmed, navigate, pathname]);
+  }, [trimmed, navigate, pathname, search]);
   const results: Command[] = trimmed
     ? [
         ...filtered,
@@ -101,6 +105,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     : filtered;
   const index = Math.min(active, Math.max(results.length - 1, 0));
 
+  // Arrowing through a long list keeps the highlighted result in view.
+  useEffect(() => {
+    document.getElementById(`palette-opt-${index}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [index, results.length]);
+
   const run = (c: Command | undefined) => {
     if (!c) return;
     onClose();
@@ -114,6 +123,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           <Icon name="search" />
           <input
             autoFocus
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="palette-list"
+            aria-autocomplete="list"
+            aria-activedescendant={results.length ? `palette-opt-${index}` : undefined}
             value={query}
             aria-label="Search or run a command"
             placeholder="Search, jump, or run a command…"
@@ -135,11 +149,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             }}
           />
         </label>
-        <ul className="palette-list">
+        <ul className="palette-list" id="palette-list" role="listbox" aria-label="Results">
           {results.map((c, i) => (
-            <li key={`${c.hint}-${c.label}-${i}`}>
+            <li key={`${c.hint}-${c.label}-${i}`} role="presentation">
               <button
                 type="button"
+                id={`palette-opt-${i}`}
+                role="option"
+                aria-selected={i === index}
+                tabIndex={-1}
                 className={`palette-row ${i === index ? "on" : ""}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => run(c)}

@@ -164,18 +164,23 @@ export default function Threads() {
     if (!host.current || !fx.current) return;
     const reduced = prefersReducedMotion();
     const cy = cytoscape({ container: host.current, minZoom: 0.2, maxZoom: 3, style: graphStyle(reduced) });
-    const motion = new GraphMotion(
-      cy,
-      fx.current,
-      {
-        accent: cssVar("--c-accent"),
-        text: cssVar("--c-text"),
-        muted: cssVar("--c-text-muted"),
-        assumption: cssVar("--c-assumption"),
-        selection: cssVar("--c-selection"),
-      },
-      reduced,
-    );
+    const colors = () => ({
+      accent: cssVar("--c-accent"),
+      text: cssVar("--c-text"),
+      muted: cssVar("--c-text-muted"),
+      assumption: cssVar("--c-assumption"),
+      selection: cssVar("--c-selection"),
+    });
+    const motion = new GraphMotion(cy, fx.current, colors(), reduced);
+    // Colours are read from CSS, so read them again when the theme or accent changes while this screen is open.
+    const recolour = () => {
+      cy.style(graphStyle(reduced));
+      motion.setColors(colors());
+    };
+    const themeWatch = new MutationObserver(recolour);
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mat", "style"] });
+    const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+    scheme?.addEventListener?.("change", recolour);
     cy.on("tap", "node", (e) => setSelected(e.target.id()));
     cy.on("tap", (e) => {
       if (e.target === cy) setSelected(null);
@@ -185,6 +190,8 @@ export default function Threads() {
     motionRef.current = motion;
     return () => {
       observer.disconnect();
+      themeWatch.disconnect();
+      scheme?.removeEventListener?.("change", recolour);
       motion.destroy();
       cy.destroy();
       motionRef.current = null;

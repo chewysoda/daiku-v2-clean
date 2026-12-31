@@ -16,13 +16,18 @@ export const hasFullText = (a: Asset) =>
 
 /** Converting a long PDF takes a moment, so each file is converted once per session. */
 const cache = new Map<string, Promise<string>>();
+const lengths = new Map<string, number>();
+const keyOf = (a: Asset) => `${a.id}:${a.file_path}`;
+
+/** How long a document's text is, or 0 until it has been read. */
+export const fullTextLength = (a: Asset) => lengths.get(keyOf(a)) ?? 0;
 
 /**
  * The document's text as Markdown, cut to `MAX_FULL_TEXT`. A scanned PDF has no text to find, and says
  * so rather than coming back empty.
  */
 export function fullText(a: Asset, bytes: () => Promise<Uint8Array>): Promise<string> {
-  const key = `${a.id}:${a.file_path}`;
+  const key = keyOf(a);
   let text = cache.get(key);
   if (!text) {
     text = bytes()
@@ -33,7 +38,10 @@ export function fullText(a: Asset, bytes: () => Promise<Uint8Array>): Promise<st
         return body.length > MAX_FULL_TEXT ? `${body.slice(0, MAX_FULL_TEXT)}\n\n_The rest of this document was cut to keep the pack small (it has ${body.length.toLocaleString("en")} characters in all)._` : body;
       });
     // A failure isn't kept, so the next pack tries again.
-    text.catch(() => cache.delete(key));
+    text.then(
+      (body) => lengths.set(key, body.length),
+      () => cache.delete(key),
+    );
     cache.set(key, text);
   }
   return text;

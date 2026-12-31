@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PLACE_EVENT, PlaceRequest } from "../../lib/placeOnBoard";
 import { isWebAddress } from "../../lib/links";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { Asset, Board, useLatestBoard, useStore } from "../../data/store";
 import { BoardItem, ConnectorKind, now, uid } from "../../data/types";
 import { Icon, IconName } from "../../design/Icon";
@@ -29,7 +29,7 @@ import { CONNECTOR_LOOKS, connectorPath, connectorShape, fitView, inRect, itemsI
 import { SendToClaude } from "../pack/SendToClaude";
 import { accepted, isProposal } from "../../lib/proposals";
 import { updatePlan } from "../pack/usePack";
-import { readerHref } from "../../app/ReaderPanel";
+import { useOpenReader } from "../../app/useOpenReader";
 import { ClaimCard, SourceCard } from "./Cards";
 import { parsePlan, setIncluded, setPinned } from "../../lib/packPlan";
 import { projectsIn } from "../../lib/projects";
@@ -38,6 +38,7 @@ import { Guide, smartSnap } from "../../lib/designTools";
 import { PaletteTools } from "./PaletteTools";
 import { FolderDialog } from "./FolderDialog";
 import { FOLDER_SIZE, folderName, pickFiles, uploadAsMarkdown } from "./folderUpload";
+import { viaText } from "../../lib/conversion";
 import "./canvas.css";
 import "./cards.css";
 
@@ -99,8 +100,7 @@ function ItemCaption({ item, asset }: { item: BoardItem; asset: Asset | undefine
 }
 
 function ProvenanceCard({ asset, style }: { asset: Asset; style: React.CSSProperties }) {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const openReader = useOpenReader();
   const backs = useStore((s) => s.evidence_links.filter((l) => l.asset_id === asset.id).length);
   return (
     <aside className="prov" style={style} aria-label="Where it's from" onPointerDown={(e) => e.stopPropagation()}>
@@ -114,7 +114,7 @@ function ProvenanceCard({ asset, style }: { asset: Asset; style: React.CSSProper
         <span className="av prov-av">{(asset.credit ?? "?").replace(/[[\]]/g, "")[0]?.toUpperCase()}</span>
         <span className="prov-names">
           <b>{asset.credit ?? <span className="guess">No source yet</span>}</b>
-          <span className="cap">{asset.via ? `via ${asset.via} · auto-credited` : "added by you"}</span>
+          <span className="cap">{viaText(asset.via) ? `via ${viaText(asset.via)} · auto-credited` : "added by you"}</span>
         </span>
       </div>
       <div className="prov-chips">
@@ -133,7 +133,7 @@ function ProvenanceCard({ asset, style }: { asset: Asset; style: React.CSSProper
       </div>
       <div className="prov-actions">
         {asset.kind === "pdf" && (
-          <Pill className="small" ink onClick={() => navigate(readerHref(pathname, asset.id))}>
+          <Pill className="small" ink onClick={() => openReader(asset.id)}>
             Read beside the board
           </Pill>
         )}
@@ -241,6 +241,28 @@ function ImagePicker({ onPick, onClose }: { onPick: (ids: string[]) => void; onC
  * True while the keyboard belongs to the Reader open beside the board: the key or clipboard event came from
  * inside it, or text is selected in it (selecting PDF text leaves the focus on the page itself).
  */
+/**
+ * The minimap's dots. Memoised on the items and the map's frame only, so panning (which moves just the
+ * viewport rectangle) doesn't re-render one span per item and undo the board's virtualisation.
+ */
+const MiniDots = memo(function MiniDots({ items, selection, x0, y0, scale }: { items: BoardItem[]; selection: string[]; x0: number; y0: number; scale: number }) {
+  const selected = new Set(selection);
+  return items
+    .filter((i) => i.kind !== "connector" && i.kind !== "section")
+    .map((i) => (
+      <span
+        key={i.id}
+        className={selected.has(i.id) ? "on" : ""}
+        style={{
+          left: 8 + (i.x - x0) * scale,
+          top: 8 + (i.y - y0) * scale,
+          width: Math.max(2, i.w * scale),
+          height: Math.max(2, i.h * scale),
+        }}
+      />
+    ));
+});
+
 function inReaderPanel(target: EventTarget | null): boolean {
   const within = (node: Node | null | undefined) => !!(node instanceof Element ? node : node?.parentElement)?.closest(".reader-panel");
   if (target instanceof Node && within(target)) return true;
@@ -762,7 +784,9 @@ function BoardCanvas({ board }: { board: Board }) {
       let path: string | null = null;
       let preview: string | null = null;
       if (isTauri) path = (await native.storeSvg(new TextEncoder().encode(markup))).file_path;
-      else preview = `${URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }))}#svg`;
+      // A data URL, not a blob: one, because the browser preview keeps it in localStorage across reloads.
+      // "#svg" marks it as a vector for isVectorPath.
+      else preview = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}#svg`;
       const asset = newAsset({
         kind: "image",
         title: info.title || "Pasted SVG",
@@ -784,25 +808,28 @@ function BoardCanvas({ board }: { board: Board }) {
   };
 
   const pastePicture = async (picture: File, at: { x: number; y: number }) => {
+    const url = URL.createObjectURL(picture);
     try {
-      const url = URL.createObjectURL(picture);
       const image = new Image();
       image.src = url;
       await image.decode();
       const { naturalWidth: w, naturalHeight: h } = image;
+      // Clipboards hold many formats, so it's stored as a PNG whatever it came as.
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(image, 0, 0);
       let path: string | null = null;
+      let preview: string | null = null;
       if (isTauri) {
-        // Clipboards hold many formats, so it's stored as a PNG whatever it came as.
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext("2d")!.drawImage(image, 0, 0);
         const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
         if (!png) throw new Error("the picture couldn't be read");
         path = (await native.storeSnip(new Uint8Array(await png.arrayBuffer()))).file_path;
-        URL.revokeObjectURL(url);
+      } else {
+        // The browser preview keeps assets in localStorage, where a blob: URL would be dead after a reload.
+        preview = canvas.toDataURL("image/png");
       }
-      const asset = newAsset({ kind: "image", title: "Pasted image", file_path: path, preview: path ? null : url, width: w, height: h });
+      const asset = newAsset({ kind: "image", title: "Pasted image", file_path: path, preview, width: w, height: h });
       useStore.getState().putAsset(asset);
       void fillPalette(asset);
       const scale = Math.min(1, 360 / Math.max(w, h));
@@ -811,6 +838,8 @@ function BoardCanvas({ board }: { board: Board }) {
       toast("Pasted. It has no source yet, so add a credit in the Library.");
     } catch (e) {
       toast(`Couldn't paste that picture: ${e}`, "error");
+    } finally {
+      URL.revokeObjectURL(url);
     }
   };
 
@@ -1939,20 +1968,7 @@ function BoardCanvas({ board }: { board: Board }) {
               setView((v) => ({ ...v, x: size.w / 2 - wx * v.zoom, y: size.h / 2 - wy * v.zoom }));
             }}
           >
-            {items
-              .filter((i) => i.kind !== "connector" && i.kind !== "section")
-              .map((i) => (
-                <span
-                  key={i.id}
-                  className={selection.includes(i.id) ? "on" : ""}
-                  style={{
-                    left: 8 + (i.x - bounds.x0) * miniScale,
-                    top: 8 + (i.y - bounds.y0) * miniScale,
-                    width: Math.max(2, i.w * miniScale),
-                    height: Math.max(2, i.h * miniScale),
-                  }}
-                />
-              ))}
+            <MiniDots items={items} selection={selection} x0={bounds.x0} y0={bounds.y0} scale={miniScale} />
             <i
               style={{
                 left: 8 + (-view.x / view.zoom - bounds.x0) * miniScale,

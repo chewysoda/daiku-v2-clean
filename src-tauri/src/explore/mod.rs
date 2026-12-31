@@ -139,10 +139,10 @@ pub async fn explore_open(window: Window, tab: u8, url: String, bounds: Bounds) 
         .on_navigation(move |url| handle_navigation(&nav_app, tab, url))
         // target=_blank links stay in the pane instead of spawning a new window.
         .on_new_window(move |url, _features| {
-            if matches!(url.scheme(), "http" | "https") {
-                if let Some(view) = popup_app.get_webview(&popup_name) {
-                    let _ = view.navigate(url);
-                }
+            if matches!(url.scheme(), "http" | "https")
+                && let Some(view) = popup_app.get_webview(&popup_name)
+            {
+                let _ = view.navigate(url);
             }
             NewWindowResponse::Deny
         })

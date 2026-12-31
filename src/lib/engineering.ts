@@ -41,6 +41,9 @@ const UNITS: Record<string, { k: number; dim: Dim }> = {
   V: { k: 1, dim: [2, 1, -3, -1, 0] },
 };
 
+/** Not `in`, which also finds "constructor" and the like. */
+const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+
 const sameDim = (a: Dim, b: Dim) => a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
 const mulDim = (a: Dim, b: Dim, sign = 1) => a.map((x, i) => x + sign * b[i]) as Dim;
 const powDim = (a: Dim, n: number) => a.map((x) => x * n) as Dim;
@@ -69,7 +72,7 @@ export function evaluate(expr: string, vars: Record<string, Quantity> = {}): Qua
   if (!toks.length) throw new Error("Empty expression");
   let i = 0;
   const peek = () => toks[i];
-  const isUnit = (t: string | undefined) => t !== undefined && t in UNITS && !(t in vars);
+  const isUnit = (t: string | undefined) => t !== undefined && has(UNITS, t) && !has(vars, t);
 
   const unitFactor = (): Quantity => {
     const u = UNITS[toks[i++]];
@@ -121,11 +124,12 @@ export function evaluate(expr: string, vars: Record<string, Quantity> = {}): Qua
       if (toks[i++] !== ")") throw new Error("Missing )");
       return { value: Math.sqrt(q.value), dim: powDim(q.dim, 0.5) };
     }
-    if (t in vars) {
+    if (has(vars, t)) {
       i++;
       return vars[t];
     }
-    if (t in UNITS) return unitExpr();
+    // On its own, a unit takes one step at a time, so "F / mm / mm" divides twice.
+    if (has(UNITS, t)) return unitFactor();
     throw new Error(`Unknown name "${t}"`);
   };
   const power = (): Quantity => {
@@ -181,18 +185,33 @@ export function runCalc(calc: Pick<CalcData, "inputs" | "formula" | "unit">): Ca
   try {
     const vars: Record<string, Quantity> = {};
     for (const input of calc.inputs) vars[input.name] = evaluate(input.expr, vars);
-    return { ok: true, value: convert(evaluate(calc.formula, vars), calc.unit) };
+    const value = convert(evaluate(calc.formula, vars), calc.unit);
+    // Infinity would pass any "at least" requirement.
+    return Number.isFinite(value) ? { ok: true, value } : { ok: false, error: "No real result: check for a division by zero" };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/** A number moved from one unit to another, or null when they don't measure the same thing. */
+function inUnit(value: number, from: string, to: string): number | null {
+  try {
+    return convert(evaluate(`${value} ${from}`), to);
+  } catch {
+    return null;
+  }
+}
+
+/** The next free code, such as R4. Counts on from the highest, so deleting a row never makes two the same. */
+export const nextCode = (prefix: string, taken: string[]) =>
+  `${prefix}${Math.max(0, ...taken.filter((c) => c.startsWith(prefix)).map((c) => Number(c.slice(prefix.length)) || 0)) + 1}`;
 
 export function partMass(part: PartData, calcs: { id: string; data: CalcData }[]): number | null {
   if (part.calc_id) {
     const calc = calcs.find((c) => c.id === part.calc_id);
     if (!calc) return null;
     const r = runCalc(calc.data);
-    return r.ok ? r.value : null;
+    return r.ok ? inUnit(r.value, calc.data.unit, "kg") : null;
   }
   return part.mass_kg;
 }
@@ -247,8 +266,10 @@ export interface LabData {
 /** The value a requirement is checked against, and where it came from. */
 export function requirementValue(req: RequirementData, conceptId: string, lab: LabData): { value: number | null; basis: string } {
   if (req.source === "bom_mass") {
-    const value = bomMass(lab.parts.filter((p) => p.concept_id === conceptId), lab.calcs);
-    return { value, basis: value === null ? "no BOM" : "BOM roll-up" };
+    const kg = bomMass(lab.parts.filter((p) => p.concept_id === conceptId), lab.calcs);
+    if (kg === null) return { value: null, basis: "no BOM" };
+    const value = inUnit(kg, "kg", req.unit.trim() || "kg");
+    return { value, basis: value === null ? `not a mass unit: ${req.unit}` : "BOM roll-up" };
   }
   if (req.source === "sim_sf") {
     const sfs = lab.runs

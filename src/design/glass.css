@@ -139,6 +139,8 @@
 .pt-bar { height: var(--tray-height); display: flex; align-items: center; gap: 16px; padding: 0 10px 0 6px; }
 .pt-toggle { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border: 0; border-radius: var(--radius-control); background: transparent; cursor: pointer; color: var(--c-text); flex: none; }
 .pt-toggle:hover { background: color-mix(in srgb, var(--c-accent-tint) 70%, transparent); }
+.pt-pack { font-size: 13px; color: var(--c-text-muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-dest { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pt-title { font-weight: 600; font-size: 14px; }
 .pt-count { font-size: 13px; color: var(--c-text-muted); font-variant-numeric: tabular-nums; }
 .pt-meter { position: relative; flex: 1; height: 8px; min-width: 120px; border-radius: 999px; background: color-mix(in srgb, var(--c-border) 70%, transparent); overflow: hidden; }

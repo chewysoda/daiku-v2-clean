@@ -43,7 +43,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn assets_dir(state: &LibraryState) -> Result<PathBuf, String> {
+pub(crate) fn assets_dir(state: &LibraryState) -> Result<PathBuf, String> {
     let root = state
         .0
         .lock()
@@ -155,10 +155,32 @@ async fn ensure_public(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolves names for every connection the client makes, the first and each redirect alike, and refuses
+/// any that lands on a private address. Checking here, not before the request, also closes DNS rebinding:
+/// the address that's checked is the address that's dialled.
+struct PublicOnlyResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            if addrs.is_empty() {
+                return Err(format!("Could not resolve {host}").into());
+            }
+            if addrs.iter().any(|a| is_private_ip(a.ip())) {
+                return Err("Daiku won't download from local network addresses".into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(60))
+        .dns_resolver(PublicOnlyResolver)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let web = matches!(attempt.url().scheme(), "http" | "https");
             if attempt.previous().len() > 5 {
@@ -458,6 +480,16 @@ mod tests {
         ] {
             assert!(!is_github_url(&Url::parse(bad).unwrap()), "{bad}");
         }
+    }
+
+    #[test]
+    fn resolver_refuses_names_that_land_on_private_addresses() {
+        use reqwest::dns::Resolve;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        // "localhost" stands in for a public-looking name that a redirect or a rebind points at 127.0.0.1.
+        let result = rt.block_on(PublicOnlyResolver.resolve("localhost".parse().unwrap()));
+        let err = result.err().expect("localhost must be refused").to_string();
+        assert!(err.contains("local network"), "{err}");
     }
 
     #[test]

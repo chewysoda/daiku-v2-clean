@@ -1,5 +1,6 @@
 /** Pure logic behind Claims, Notes, Interviews, Progress and exports. */
 import { Asset, CheckCounts, EvidenceLink, GateRule } from "../data/types";
+import { referenceFrom } from "./citations";
 
 export type ClaimStrength = "strong" | "medium" | "mixed" | "assumption";
 
@@ -75,6 +76,19 @@ export function gatePasses(gate: GateRule, c: CheckCounts): boolean {
   }
 }
 
+/** Rows by key, so a loop over one table doesn't search another from the start each time. */
+export function groupBy<T, K>(rows: T[], key: (row: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const group = out.get(k);
+    if (group) group.push(row);
+    else out.set(k, [row]);
+  }
+  return out;
+}
+export const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]));
+
 /** Below this, a share is shown as "too little data" rather than as 0% or 100%. */
 export const MIN_CELL_COUNT = 3;
 
@@ -105,13 +119,17 @@ export function frontMatter(props: Record<string, string | number | boolean | nu
   return `---\n${Object.entries(props).map(([k, v]) => `${k}: ${value(v)}`).join("\n")}\n---\n`;
 }
 
-const bibEscape = (s: string) => s.replace(/[\\{}&%$#_^~]/g, (c) => `\\${c}`);
+const BIB_WORDS: Record<string, string> = { "\\": "\\textbackslash{}", "^": "\\textasciicircum{}", "~": "\\textasciitilde{}" };
+const bibEscape = (s: string) => s.replace(/[\\{}&%$#_^~]/g, (c) => BIB_WORDS[c] ?? `\\${c}`);
 
-export function bibEntry(asset: Pick<Asset, "id" | "title" | "credit" | "source_url" | "captured_at" | "kind">): string {
+export function bibEntry(asset: Pick<Asset, "id" | "title" | "credit" | "source_url" | "captured_at" | "kind"> & { tags?: string }): string {
   const key = `${asset.title.replace(/[^A-Za-z0-9]+/g, "").slice(0, 24) || "item"}${asset.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
+  const ref = referenceFrom({ ...asset, tags: asset.tags ?? "" });
+  const authors = [...ref.authors.map((a) => (a.given ? `${a.family}, ${a.given}` : a.family)), ...(ref.etAl ? ["others"] : [])];
   const fields = [
     `  title = {${bibEscape(asset.title)}}`,
-    asset.credit ? `  author = {${bibEscape(asset.credit)}}` : null,
+    authors.length ? `  author = {${authors.map(bibEscape).join(" and ")}}` : null,
+    ref.year ? `  year = {${ref.year}}` : null,
     asset.source_url ? `  url = {${asset.source_url.replace(/[{}]/g, "")}}` : null,
     `  note = {Saved in Daiku ${asset.captured_at.slice(0, 10)}}`,
   ].filter(Boolean);

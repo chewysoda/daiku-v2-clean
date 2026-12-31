@@ -13,7 +13,7 @@ import { groupByProject } from "./labTemplates";
 import { SendToClaude } from "../pack/SendToClaude";
 import "./lab.css";
 
-const pct = (w: number) => `${(w * 100).toFixed(w * 1000 % 10 === 0 ? 0 : 1)}%`;
+const pct = (w: number) => `${Math.round(w * 1000) / 10}%`;
 
 function ScoreCell({ concept, criterion, score }: { concept: Concept; criterion: Criterion; score?: Score }) {
   const setScore = useStore((s) => s.setScore);
@@ -439,7 +439,7 @@ export default function Lab() {
                       max={100}
                       step={1}
                       value={Math.round(q.weight * 1000) / 10}
-                      onChange={(e) => updateCriterion(q.id, { weight: Number(e.target.value) / 100 })}
+                      onChange={(e) => updateCriterion(q.id, { weight: Math.min(100, Math.max(0, Number(e.target.value))) / 100 })}
                     />
                     %
                   </td>

@@ -66,6 +66,7 @@ export function createPack(shelf: Shelf, live: Live, id: string, name: string, p
   return { shelf: { current: id, list: [...stash(shelf, live).list, entry] }, live: fresh };
 }
 
+/** Renames the pack with this id, whichever pack is out. */
 export const renamePack = (shelf: Shelf, id: string, name: string): Shelf => ({
   ...shelf,
   list: shelf.list.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)),

@@ -10,7 +10,7 @@ const serveModels = (): Plugin => ({
   apply: "serve",
   configureServer(server) {
     server.middlewares.use("/models/mfr", (req, res, next) => {
-      const file = join(__dirname, "src-tauri", "models", "mfr", basename((req.url ?? "").split("?")[0]));
+      const file = join(import.meta.dirname, "src-tauri", "models", "mfr", basename((req.url ?? "").split("?")[0]));
       if (!existsSync(file)) return next();
       createReadStream(file).pipe(res);
     });

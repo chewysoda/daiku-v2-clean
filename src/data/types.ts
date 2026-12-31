@@ -293,6 +293,136 @@ export interface ProjectData {
   asset_ids: string[];
   /** Notes, drafts and other records added to it. */
   record_ids: string[];
+  /** A local repository the work builds on. Optional: older projects have none. */
+  repo_path?: string;
+}
+
+// ── Build continuity (v2.1). All stored as records, so no schema change. ─────────────────────────
+
+export type BuildDecisionStatus = "proposed" | "approved" | "superseded";
+/** What a decision rests on. A preference is the person's deliberate choice and needs no citation. */
+export type DecisionBasis = "evidence" | "assumption" | "preference";
+export interface BuildDecisionData {
+  /** A project's id, or "" for all work. */
+  project: string;
+  title: string;
+  /** The instruction as the agent should read it. */
+  statement: string;
+  why: string;
+  status: BuildDecisionStatus;
+  basis: DecisionBasis;
+  /** A hard constraint: restated in every handoff, even one of only what changed. */
+  essential: boolean;
+  /** Library sources behind it. */
+  evidence_ids: string[];
+  claim_ids: string[];
+  /** The Lab decision it came from, when it did. */
+  lab_decision_id: string | null;
+  /** The decision that replaced it. */
+  superseded_by: string | null;
+  /** Brief fields or requirement lines it depends on, so a change there can point back here. */
+  depends_on: string[];
+}
+export type BuildTaskStatus = "todo" | "in_progress" | "done" | "failed";
+export interface BuildTaskData {
+  project: string;
+  /** The pack it's handed over with, or "" for whichever is out. */
+  pack: string;
+  title: string;
+  goal: string;
+  /** The intended user flow, one step per line. */
+  flow: string;
+  status: BuildTaskStatus;
+  order: number;
+  /** Task ids that must be done first. */
+  prerequisites: string[];
+  decision_ids: string[];
+  /** Library sources whose excerpts go with it. */
+  source_ids: string[];
+  /** Paths inside the project's repository. */
+  repo_paths: string[];
+  /** Observable pass conditions, one per line. */
+  pass: string;
+  exclusions: string;
+  questions: string;
+}
+export interface ConversationData {
+  project: string;
+  pack: string;
+  /** A local name, enough to tell chats apart: no account or API involved. */
+  name: string;
+  task_id: string | null;
+  /** The export picked as what this conversation has. Null means the latest one marked shared. */
+  baseline_export_id: string | null;
+}
+export interface ExportedDecision {
+  status: BuildDecisionStatus;
+  print: string;
+  title: string;
+  statement: string;
+}
+export interface HandoffExportData {
+  project: string;
+  pack: string;
+  /** Null for an export made outside any conversation (and for all history from before v2.1). */
+  conversation_id: string | null;
+  task_id: string | null;
+  mode: "full" | "changes";
+  method: "clipboard" | "zip";
+  /** "exported" proves only that it left Daiku. "shared" means the person says the agent has it. */
+  status: "exported" | "shared";
+  /** The person edited the text before it went, so only what survived intact counts as delivered. */
+  edited: boolean;
+  /** What was delivered: item id → fingerprint. */
+  prints: Record<string, string>;
+  decisions: Record<string, ExportedDecision>;
+  task_print: string;
+  tokens_estimate: number;
+}
+export type CheckResult = "pass" | "fail" | "unknown";
+export interface HandbackCheck {
+  name: string;
+  result: CheckResult;
+  detail: string;
+  /** "agent": the agent says so. "daiku": Daiku confirmed it itself. "unverified": no evidence either way. */
+  verified: "agent" | "daiku" | "unverified";
+}
+export interface HandbackData {
+  project: string;
+  task_id: string | null;
+  conversation_id: string | null;
+  raw: string;
+  changed_files: string[];
+  decisions: string[];
+  checks: HandbackCheck[];
+  remaining: string[];
+  next: string;
+}
+export type UsageStage = "preparation" | "implementation" | "correction" | "review" | "other";
+export type UsageProvider = "anthropic" | "openai" | "other";
+export interface UsageEntryData {
+  project: string;
+  task_id: string | null;
+  /** Groups the entries of one attempt. */
+  run_id: string;
+  model: string;
+  stage: UsageStage;
+  provider: UsageProvider;
+  /** As the provider reports them. Null is unknown, never zero. */
+  input: number | null;
+  output: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+  reasoning: number | null;
+  cost: number | null;
+  currency: string;
+  /** measured: from the provider's report. estimated: worked out (e.g. Daiku's pack size). */
+  kind: "measured" | "estimated";
+  source: "manual" | "file" | "daiku";
+  retry: boolean;
+  /** Whether this run's result passed its acceptance check. */
+  outcome: "accepted" | "rejected" | "unknown";
+  note: string;
 }
 export type GateRule = "no_guessed_scores" | "no_failed_must" | "all_must_verified" | "all_claims_evidenced" | "decision_logged";
 export interface MilestoneData {
@@ -365,6 +495,12 @@ export interface RecordDataMap {
   check: CheckData;
   decision_log: DecisionLogData;
   deck: DeckData;
+  build_decision: BuildDecisionData;
+  build_task: BuildTaskData;
+  conversation: ConversationData;
+  handoff_export: HandoffExportData;
+  handback: HandbackData;
+  usage_entry: UsageEntryData;
 }
 export type RecordType = keyof RecordDataMap;
 

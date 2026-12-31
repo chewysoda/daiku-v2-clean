@@ -5,7 +5,7 @@
 //! Pix2Text MFR 1.5 by breezedeus, MIT licence: https://huggingface.co/breezedeus/pix2text-mfr-1.5
 
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{ipc::Channel, AppHandle, Manager};
 
@@ -31,7 +31,7 @@ fn mfr_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(models_dir(app)?.join("mfr"))
 }
 
-fn ready(dir: &PathBuf) -> bool {
+fn ready(dir: &Path) -> bool {
     dir.join(CHECKED).exists()
         && FILES.iter().all(|(name, _, size)| std::fs::metadata(dir.join(name)).map(|m| m.len() == *size).unwrap_or(false))
 }
@@ -54,6 +54,8 @@ pub async fn math_model_download(app: AppHandle, on_progress: Channel<u64>) -> R
     let client = reqwest::Client::builder()
         .user_agent(concat!("Daiku/", env!("CARGO_PKG_VERSION"), " (local desktop app)"))
         .connect_timeout(Duration::from_secs(30))
+        // Per read, not for the whole file: a slow line still finishes, a stalled one gives up instead of hanging.
+        .read_timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
     let mut done: u64 = 0;

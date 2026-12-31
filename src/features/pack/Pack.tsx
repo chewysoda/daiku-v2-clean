@@ -2,6 +2,9 @@
  * Handoff: build the pack the AI will read. A brief, then everything in three groups (pinned, included,
  * left out, each with its reason), a budget bar, and the exact text before it goes. Review sits beside it.
  */
+import { BuildPlanView } from "./BuildPlan";
+import { ConversationsView } from "./Conversations";
+import { UsageView } from "./Usage";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useParams } from "react-router";
 import { useStore } from "../../data/store";
@@ -12,8 +15,8 @@ import { DELIVERABLES, Deliverable, DeliverableKind } from "../../lib/deliverabl
 import { parseSent } from "../../lib/packBudget";
 import { addGroup, editGroup, moveGroup, PRIORITIES, Priority, PackPlan, placeItem, removeGroup, setIncluded, setItemNote, setPinned, setPriority } from "../../lib/packPlan";
 import { CodeCard, ModelsCard } from "./BuildMaterial";
-import { musts, setCheck } from "../../lib/appSpec";
-import { AppSpecView, PromptsView } from "./AppViews";
+import { lines as specLines, musts, setCheck } from "../../lib/appSpec";
+import { AppSpecView, PromptsView, SpecCheck } from "./AppViews";
 import { copyPack, parseSends, savePack } from "./handOff";
 import { ReviewView } from "./Review";
 import { ExtractView } from "./Extract";
@@ -131,8 +134,10 @@ function Brief({ plan }: { plan: PackPlan }) {
   const rules = useStore((s) => s.config.claude_rules);
   const mustList = musts(plan.app);
   const setSetting = useStore((s) => s.setSetting);
-  const setSpec = (key: "audience" | "must" | "done", value: string) => update((p) => ({ ...p, app: { ...p.app, [key]: value } }));
+  const setSpec = (key: "audience" | "must" | "done" | "flow" | "constraints" | "outOfScope" | "questions", value: string) => update((p) => ({ ...p, app: { ...p.app, [key]: value } }));
   const [naming, setNaming] = useState(false);
+  const openQuestions = specLines(plan.app.questions);
+  const extra = [plan.app.flow, plan.app.constraints, plan.app.outOfScope, plan.app.questions].some((v) => v.trim());
   return (
     <section className="card ho-card ho-brief" aria-label="Brief">
       <div className="ho-card-head">
@@ -216,6 +221,39 @@ function Brief({ plan }: { plan: PackPlan }) {
             </ul>
           </div>
         )}
+        <details className="ho-more wide" open={extra || undefined}>
+          <summary>More detail</summary>
+          <div className="ho-brief-grid">
+            <label className="ho-field wide">
+              <span className="ho-label">Intended user flow</span>
+              <textarea className="field" rows={4} aria-label="Intended user flow" placeholder={"One step per line\nOpen a project\nDrag in a source\nSee it on the board"} value={plan.app.flow} onChange={(e) => setSpec("flow", e.target.value)} />
+            </label>
+            <label className="ho-field">
+              <span className="ho-label">Hard constraints</span>
+              <textarea className="field" rows={3} aria-label="Hard constraints" placeholder={"One per line\nWorks offline\nNo account needed"} value={plan.app.constraints} onChange={(e) => setSpec("constraints", e.target.value)} />
+            </label>
+            <label className="ho-field">
+              <span className="ho-label">Not included</span>
+              <textarea className="field" rows={3} aria-label="Not included" placeholder={"One per line\nNo cloud sync"} value={plan.app.outOfScope} onChange={(e) => setSpec("outOfScope", e.target.value)} />
+            </label>
+            <label className="ho-field">
+              <span className="ho-label">Open questions</span>
+              <textarea className="field" rows={3} aria-label="Open questions" placeholder={"One per line. The AI asks about these instead of deciding."} value={plan.app.questions} onChange={(e) => setSpec("questions", e.target.value)} />
+            </label>
+            {openQuestions.length > 0 && (
+              <div className="ho-field wide" role="group" aria-label="Unresolved questions">
+                <span className="ho-label">
+                  Unresolved questions <span className="ho-count" aria-label={`${openQuestions.length} open`}>{openQuestions.length}</span>
+                </span>
+                <ul className="ho-qlist">
+                  {openQuestions.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </details>
         <label className="ho-field wide">
           <span className="ho-label">Rules for every pack</span>
           <textarea
@@ -227,6 +265,12 @@ function Brief({ plan }: { plan: PackPlan }) {
             onChange={(e) => setSetting("claude_rules", e.target.value)}
           />
         </label>
+      </div>
+      <div className="ho-brief-check" aria-label="What the AI would have to guess" role="group">
+        <SpecCheck plan={plan} update={update} goal={brief} />
+        <NavLink to="/handoff/spec" className="ho-text-btn">
+          Fill in every detail
+        </NavLink>
       </div>
     </section>
   );
@@ -474,7 +518,7 @@ function MoreOptions({ plan, rows, weights, setWeights }: { plan: PackPlan; rows
                 </button>
               ))}
             </div>
-            <p className="cap">Counted for Claude with the usual estimate of four characters a token. Pinned items always go, and a conflict is named instead of dropped.</p>
+            <p className="cap">Counted with the usual estimate of four characters a token. Pinned items always go, and a conflict is named instead of dropped.</p>
           </div>
           <div className="ho-opt">
             <label className="check">
@@ -538,7 +582,7 @@ function Budget({ plan, tokens, summary }: { plan: PackPlan; tokens: Record<Plac
     <section className={`card ho-card ho-budget ${over ? "over" : ""}`} aria-label="Budget">
       <div className="ho-card-head">
         <h2 className="ho-h2">Budget</h2>
-        <span className="cap">Claude · estimate</span>
+        <span className="cap">Estimate</span>
       </div>
       <div className="ho-total">
         <b data-testid="pack-tokens">{formatTokens(summary?.tokens ?? sent)}</b>
@@ -584,7 +628,7 @@ function PackView() {
   const { plan, brief, summary, rows, tokens } = usePack();
   const [weights, setWeights] = useState(() => Object.keys(plan.priority).length > 0);
   const [busy, setBusy] = useState(false);
-  const work = async (job: () => Promise<void>) => {
+  const work = async (job: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await job();
@@ -642,9 +686,16 @@ function PreviewView() {
   const [edited, setEdited] = useState<string | null>(null);
   useEffect(() => {
     let stale = false;
-    void claudePrompt(useStore.getState(), { brief, includeSamples: plan.includeSamples, plan, lastSent: parseSent(sent) }).then((t) => {
-      if (!stale) setText(t);
-    });
+    claudePrompt(useStore.getState(), { brief, includeSamples: plan.includeSamples, plan, lastSent: parseSent(sent) }).then(
+      (t) => {
+        if (!stale) setText(t);
+      },
+      (e) => {
+        if (stale) return;
+        toast(`Couldn't write out the pack: ${e instanceof Error ? e.message : e}`, "error");
+        setText("");
+      },
+    );
     return () => {
       stale = true;
     };
@@ -706,14 +757,33 @@ function HistoryView() {
   );
 }
 
-const TABS = [
-  { to: "/handoff", label: "Pack", end: true },
-  { to: "/handoff/preview", label: "Preview" },
-  { to: "/handoff/review", label: "Review" },
-  { to: "/handoff/spec", label: "Full spec" },
-  { to: "/handoff/prompts", label: "Prompts" },
-  { to: "/handoff/extract", label: "Extract" },
-  { to: "/handoff/history", label: "History" },
+/** In the order the work happens: get it ready, send it, then deal with what comes back. */
+const TAB_GROUPS: { label: string; tabs: { to: string; label: string; end?: boolean; hint: string }[] }[] = [
+  {
+    label: "Prepare",
+    tabs: [
+      { to: "/handoff", label: "Pack", end: true, hint: "The brief and what goes in" },
+      { to: "/handoff/spec", label: "Full spec", hint: "Every detail of what to build" },
+      { to: "/handoff/tasks", label: "Tasks", hint: "Decisions and the build in steps" },
+      { to: "/handoff/prompts", label: "Prompts", hint: "Prompts to paste one at a time" },
+    ],
+  },
+  {
+    label: "Send",
+    tabs: [
+      { to: "/handoff/preview", label: "Preview", hint: "Exactly what the AI reads" },
+      { to: "/handoff/conversations", label: "Conversations", hint: "Send only what changed since last time" },
+    ],
+  },
+  {
+    label: "After",
+    tabs: [
+      { to: "/handoff/review", label: "Review", hint: "Check what came back against the brief" },
+      { to: "/handoff/extract", label: "Extract", hint: "Pull results back in" },
+      { to: "/handoff/history", label: "History", hint: "Every send and its size" },
+      { to: "/handoff/usage", label: "Usage", hint: "Tokens and cost" },
+    ],
+  },
 ];
 
 export default function Pack() {
@@ -727,15 +797,25 @@ export default function Pack() {
           <p className="page-sub">What the AI will read, and why. Nothing leaves this computer until you copy or export it.</p>
           <PackPicker />
         </div>
-        <nav className="seg-group" aria-label="Handoff views">
-          {TABS.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => `seg ${isActive ? "on" : ""}`}>
-              {t.label}
-            </NavLink>
+        <nav className="seg-group ho-tabs" aria-label="Handoff views">
+          {TAB_GROUPS.map((g) => (
+            <div key={g.label} className="ho-tab-group" role="group" aria-label={g.label}>
+              <span className="ho-tab-label" aria-hidden="true">
+                {g.label}
+              </span>
+              {g.tabs.map((t) => (
+                <NavLink key={t.to} to={t.to} end={t.end} title={t.hint} className={({ isActive }) => `seg ${isActive ? "on" : ""}`}>
+                  {t.label}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </div>
       {!view && <PackView />}
+      {view === "tasks" && <BuildPlanView />}
+      {view === "conversations" && <ConversationsView />}
+      {view === "usage" && <UsageView />}
       {view === "preview" && <PreviewView />}
       {view === "review" && <ReviewView plan={plan} />}
       {view === "extract" && <ExtractView />}

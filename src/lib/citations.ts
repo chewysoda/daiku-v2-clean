@@ -56,8 +56,11 @@ export function referenceFrom(asset: Pick<Asset, "id" | "title" | "credit" | "ta
     .replace(YEAR, "")
     .replace(/[(),\s]+$/g, "")
     .replace(/^[(),\s]+/g, "");
-  // "Kato, Rin" is one person, but "Rin Kato, Sam Lee" is two.
-  const pieces = names.split(/\s*(?:;|\band\b|&)\s*/i).flatMap((p) => (/^[^,]+,\s*[^,\s]+$/.test(p) && !/\s/.test(p.split(",")[0].trim()) ? [p] : p.split(/\s*,\s*/)));
+  // "Kato, Rin" and "Smith, John A." are one person each, but "Rin Kato, Sam Lee" is two. A semicolon already
+  // separates people, so a comma beside one is always "family, given".
+  const semicolons = names.includes(";");
+  const onePerson = (p: string) => (semicolons ? /^[^,]+,[^,]+$/.test(p) : /^[^,\s]+,\s*(?:[^,\s]+|[^,]*\s?\b\p{Lu}\.?)$/u.test(p));
+  const pieces = names.split(/\s*(?:;|\band\b|&)\s*/i).flatMap((p) => (onePerson(p) ? [p] : p.split(/\s*,\s*/)));
   return {
     id: asset.id,
     title: asset.title.trim(),
@@ -232,11 +235,15 @@ function readFields(body: string): Record<string, string> {
   return out;
 }
 
-const ACCENT: Record<string, string> = { '"a': "ä", '"o': "ö", '"u': "ü", "'e": "é", "`e": "è", "'a": "á", "~n": "ñ" };
+/** LaTeX accent commands as Unicode combining marks, which then join the letter before them. */
+const ACCENT: Record<string, string> = { "`": "\u0300", "'": "\u0301", "^": "\u0302", "~": "\u0303", "=": "\u0304", u: "\u0306", ".": "\u0307", '"': "\u0308", r: "\u030a", H: "\u030b", v: "\u030c", c: "\u0327", k: "\u0328" };
+const LETTER: Record<string, string> = { ss: "ß", o: "ø", O: "Ø", l: "ł", L: "Ł", ae: "æ", AE: "Æ", oe: "œ", OE: "Œ", aa: "å", AA: "Å", i: "i", j: "j" };
 
 function clean(value: string): string {
   return value
-    .replace(/\\([`'"^~])\{?([a-zA-Z])\}?/g, (_m, accent, ch) => ACCENT[`${accent}${ch}`] ?? ch)
+    .replace(/\\(?:([`'^~=."])\s*|([uvHcrk])(?:\s+|(?=\{)))\{?\\?([a-zA-Z])\}?/g, (_m, mark, word, ch) => ch + ACCENT[mark ?? word])
+    .replace(/\\(ss|ae|AE|oe|OE|aa|AA|[oOlLij])(?![a-zA-Z])\s*/g, (_m, name) => LETTER[name])
+    .normalize("NFC")
     .replace(/[{}]/g, "")
     .replace(/\\&/g, "&")
     .replace(/\s+/g, " ")

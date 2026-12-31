@@ -1,10 +1,10 @@
 /** Which pack is out, and making, renaming or removing one. Each pack belongs to a project or to all work. */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../../data/store";
 import { ConfirmDialog, Pill, toast } from "../../design/primitives";
 import { allTemplates, parseShelf, specFrom } from "../../lib/packs";
 import { projectsIn } from "../../lib/projects";
-import { newPack, removePack, renameCurrentPack, switchPack } from "./packShelf";
+import { newPack, removePack, renamePackById, switchPack } from "./packShelf";
 
 export function PackPicker() {
   const shelfJson = useStore((s) => s.config.packs);
@@ -16,11 +16,15 @@ export function PackPicker() {
   const templates = useMemo(() => allTemplates(templatesJson), [templatesJson]);
   const current = shelf.list.find((p) => p.id === shelf.current);
   const [making, setMaking] = useState(false);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState(false);
   const [name, setName] = useState("");
   const [project, setProject] = useState(projectNow);
   const [template, setTemplate] = useState("");
+
+  // A rename belongs to the pack it started on, so it ends when another pack comes out.
+  const currentId = shelf.current;
+  useEffect(() => setRenaming(null), [currentId]);
 
   const projectName = (id: string) => (id ? (projects.find((p) => p.id === id)?.data.name ?? "Removed project") : "All work");
   // Grouped by project, so a project's packs sit together.
@@ -39,7 +43,10 @@ export function PackPicker() {
 
   return (
     <div className="ho-packs" aria-label="Packs" role="group">
-      <select className="field ho-pack-select" aria-label="Pack" value={shelf.current} onChange={(e) => switchPack(e.target.value)}>
+      <select className="field ho-pack-select" aria-label="Pack" value={shelf.current} onChange={(e) => {
+          setRenaming(null);
+          switchPack(e.target.value);
+        }}>
         {groups.map((g) => (
           <optgroup key={g.id || "all"} label={projectName(g.id)}>
             {g.packs.map((p) => (
@@ -55,18 +62,18 @@ export function PackPicker() {
           className="ho-inline"
           onSubmit={(e) => {
             e.preventDefault();
-            renameCurrentPack(renaming);
+            renamePackById(renaming.id, renaming.name);
             setRenaming(null);
           }}
         >
-          <input className="field" autoFocus aria-label="Pack name" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setRenaming(null)} />
+          <input className="field" autoFocus aria-label="Pack name" value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setRenaming(null)} />
           <Pill className="small" type="submit">
             Rename
           </Pill>
         </form>
       ) : (
         <>
-          <button type="button" className="ho-text-btn" onClick={() => setRenaming(current?.name ?? "")}>
+          <button type="button" className="ho-text-btn" onClick={() => current && setRenaming({ id: current.id, name: current.name })}>
             Rename
           </button>
           {shelf.list.length > 1 && (

@@ -5,6 +5,17 @@ import { Pill, toast } from "../../design/primitives";
 import { readTextFromBlob, wordCount } from "../../lib/ocr";
 import { copyText, native } from "../../lib/platform";
 import { Capture, CapturedImage, draftCredit, hostOf, isAggregator, quoteTitle } from "../../lib/web";
+import {
+  BatchState,
+  BatchTask,
+  batchComplete,
+  batchCounts,
+  batchStatus,
+  emptyBatch,
+  forgetFailed,
+  quoteKey,
+  runBatch,
+} from "../../lib/captureBatch";
 import { fillPalette, newAsset } from "../library/importing";
 import "./explore.css";
 
@@ -16,7 +27,6 @@ interface TrayItem extends CapturedImage {
 /** Saved images are reviewed here first: a web page can't put anything in the library by itself. */
 export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: () => void }) {
   const putAsset = useStore((s) => s.putAsset);
-  const assets = useStore((s) => s.assets);
   const initialCredit = useMemo(() => draftCredit(capture.page), [capture]);
   const [credit, setCredit] = useState(initialCredit.credit);
   const [human, setHuman] = useState(false);
@@ -31,82 +41,116 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
   const isSelection = capture.kind === "selection";
   const snip = capture.snip;
   const aggregator = isAggregator(capture.page.pageUrl);
-  const picked = items.filter((i) => i.picked);
+  const [batch, setBatch] = useState<BatchState>(emptyBatch);
+  const isSaved = (key: string) => !!batch.saved[key];
+  const quoteText = text.trim();
+  const qKey = quoteKey(text);
+  // Saved images stay on screen but can't be picked again.
+  const open = items.filter((i) => !isSaved(i.src));
+  const picked = open.filter((i) => i.picked);
+  const wanted = [...(quoteText ? [qKey] : []), ...(snip ? ["snip"] : []), ...items.filter((i) => i.picked).map((i) => i.src)];
+  const view = forgetFailed(batch, wanted);
+  const counts = batchCounts(view);
+  const failures = Object.entries(view.failed);
 
-  const saveAll = async () => {
-    setSaving(true);
-    let done = 0;
+  const buildTasks = (): BatchTask[] => {
     const page = draftCredit(capture.page);
-    if (text.trim()) {
-      putAsset(
-        newAsset({
-          kind: "quote",
-          tags: "snip quote",
-          title: quoteTitle(text),
-          notes: text.trim(),
-          source_url: page.source_url || null,
-          credit: credit.trim() || null,
-          via: page.via || capture.page.pageTitle || null,
-          provenance: human ? "human" : "unknown",
-        }),
-      );
-      done++;
+    const owner = credit.trim() || null;
+    const provenance = human ? "human" : "unknown";
+    const tasks: BatchTask[] = [];
+    if (quoteText) {
+      tasks.push({
+        key: qKey,
+        label: "Text",
+        run: async () => {
+          const source = page.source_url || null;
+          const same = useStore.getState().assets.find((a) => a.kind === "quote" && a.notes === quoteText && (a.source_url ?? null) === source);
+          if (same) return { id: same.id, existing: true };
+          const asset = newAsset({
+            kind: "quote",
+            tags: "snip quote",
+            title: quoteTitle(text),
+            notes: quoteText,
+            source_url: source,
+            credit: owner,
+            via: page.via || capture.page.pageTitle || null,
+            provenance,
+          });
+          putAsset(asset);
+          return { id: asset.id, existing: false };
+        },
+      });
     }
     if (snip) {
-      try {
-        const stored = await native.storeSnip(snip.bytes);
-        if (!assets.some((a) => a.file_path === stored.file_path)) {
+      tasks.push({
+        key: "snip",
+        label: "Snip",
+        run: async () => {
+          const stored = await native.storeSnip(snip.bytes);
+          const same = useStore.getState().assets.find((a) => a.file_path === stored.file_path);
+          if (same) return { id: same.id, existing: true };
           const asset = newAsset({
             kind: "image",
             tags: "snip",
             title: capture.page.pageTitle.trim() || `Snip from ${page.via}`,
             file_path: stored.file_path,
             source_url: page.source_url || null,
-            credit: credit.trim() || null,
+            credit: owner,
             via: page.via || null,
             width: snip.width,
             height: snip.height,
-            provenance: human ? "human" : "unknown",
+            provenance,
           });
           putAsset(asset);
           void fillPalette(asset);
-        }
-        done++;
-      } catch (e) {
-        toast(String(e), "error");
-      }
+          return { id: asset.id, existing: false };
+        },
+      });
     }
-    for (const image of picked) {
-      try {
-        const stored = await native.saveUrl(image.src, capture.page.pageUrl);
-        const existing = assets.find((a) => a.file_path === stored.file_path);
-        if (existing) {
-          done++;
-          continue;
-        }
-        const draft = draftCredit(capture.page, image.alt);
-        const asset = newAsset({
-          kind: "image",
-          title: draft.title,
-          file_path: stored.file_path,
-          source_url: draft.source_url || null,
-          credit: credit.trim() || null,
-          via: draft.via,
-          width: image.width || null,
-          height: image.height || null,
-          provenance: human ? "human" : "unknown",
-        });
-        putAsset(asset);
-        void fillPalette(asset);
-        done++;
-      } catch (e) {
-        toast(`${hostOf(image.src)}: ${e}`, "error");
-      }
+    for (const image of items.filter((i) => i.picked)) {
+      tasks.push({
+        key: image.src,
+        label: hostOf(image.src) || "image",
+        run: async () => {
+          const stored = await native.saveUrl(image.src, capture.page.pageUrl);
+          const same = useStore.getState().assets.find((a) => a.file_path === stored.file_path);
+          if (same) return { id: same.id, existing: true };
+          const draft = draftCredit(capture.page, image.alt);
+          const asset = newAsset({
+            kind: "image",
+            title: draft.title,
+            file_path: stored.file_path,
+            source_url: draft.source_url || null,
+            credit: owner,
+            via: draft.via,
+            width: image.width || null,
+            height: image.height || null,
+            provenance,
+          });
+          putAsset(asset);
+          void fillPalette(asset);
+          return { id: asset.id, existing: false };
+        },
+      });
     }
-    setSaving(false);
-    if (done) {
-      toast(`Saved ${done} to Library${credit.trim() ? `, credited to ${credit.trim()}` : ", no source yet"}`);
-      onClose();
+    return tasks;
+  };
+
+  const saveAll = async (onlyFailed = false) => {
+    setSaving(true);
+    try {
+      const tasks = buildTasks().filter((t) => !onlyFailed || view.failed[t.key]);
+      const next = await runBatch(tasks, view);
+      setBatch(next);
+      const c = batchCounts(next);
+      if (batchComplete(next, wanted)) {
+        toast(`${batchStatus(c)}${credit.trim() ? `, credited to ${credit.trim()}` : ", no source yet"}`);
+        onClose();
+      } else {
+        toast(batchStatus(c), c.failed ? "error" : "info");
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -146,8 +190,8 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
   };
 
   const parts = [
-    text.trim() ? "text" : "",
-    snip ? "snip" : "",
+    quoteText && !isSaved(qKey) ? "text" : "",
+    snip && !isSaved("snip") ? "snip" : "",
     picked.length ? `${picked.length} image${picked.length === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
 
@@ -202,15 +246,28 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
           {items.length > 1 && (
             <div className="tray-count">
               <span className="cap">
-                {picked.length} of {items.length} images
+                {picked.length} of {open.length} images selected
               </span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setItems((cur) => cur.map((i) => ({ ...i, picked: !picked.length })))}
-              >
-                {picked.length ? "Clear" : "Select all"}
-              </button>
+              <span className="tray-count-actions">
+                {picked.length < open.length && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setItems((cur) => cur.map((i) => (isSaved(i.src) ? i : { ...i, picked: true })))}
+                  >
+                    Select all
+                  </button>
+                )}
+                {picked.length > 0 && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setItems((cur) => cur.map((i) => (isSaved(i.src) ? i : { ...i, picked: false })))}
+                  >
+                    Clear
+                  </button>
+                )}
+              </span>
             </div>
           )}
           <div className="tray-grid">
@@ -218,8 +275,9 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
               <button
                 key={i.key}
                 type="button"
-                className={`tray-thumb ${i.picked ? "on" : ""}`}
-                aria-pressed={i.picked}
+                className={`tray-thumb ${i.picked ? "on" : ""} ${isSaved(i.src) ? "saved" : ""}`}
+                aria-pressed={i.picked || isSaved(i.src)}
+                disabled={isSaved(i.src)}
                 aria-label={i.alt || `Image from ${hostOf(i.src)}`}
                 onClick={() => setItems((cur) => cur.map((x) => (x.key === i.key ? { ...x, picked: !x.picked } : x)))}
               >
@@ -227,7 +285,9 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
                   <img src={i.src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = "none")} />
                 </span>
                 <span className="cap">{i.alt || hostOf(i.src)}</span>
-                <span className="cap dim">{i.width ? `${i.width} × ${i.height}` : "size unknown"}</span>
+                <span className="cap dim">
+                  {isSaved(i.src) ? (batch.saved[i.src].existing ? "Already in Library" : "Saved") : i.width ? `${i.width} × ${i.height}` : "size unknown"}
+                </span>
               </button>
             ))}
           </div>
@@ -235,10 +295,29 @@ export function CaptureTray({ capture, onClose }: { capture: Capture; onClose: (
       ) : (
         !isSelection && !snip && <p className="cap">No large images on this page.</p>
       )}
+      {(counts.added > 0 || counts.existing > 0 || counts.failed > 0) && (
+        <div className="tray-status" role="status">
+          <span className="cap">{batchStatus(counts)}</span>
+          {failures.length > 0 && (
+            <ul className="tray-fails">
+              {failures.map(([key, f]) => (
+                <li key={key} className="cap">
+                  {f.label}: {f.error}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="tray-actions">
         <Pill ink disabled={!parts.length || saving} onClick={() => void saveAll()}>
           {saving ? "Saving…" : parts.length ? `Save ${parts.join(" and ")}` : "Save"}
         </Pill>
+        {counts.failed > 0 && (
+          <Pill disabled={saving} onClick={() => void saveAll(true)}>
+            Retry failed
+          </Pill>
+        )}
         {!isSelection && !snip && <Pill onClick={saveLink}>Save link</Pill>}
       </div>
     </aside>

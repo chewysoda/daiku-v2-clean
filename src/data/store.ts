@@ -260,6 +260,12 @@ const RECORD_LABEL: Record<RecordType, string> = {
   check: "progress check",
   decision_log: "decision record",
   deck: "deck",
+  build_decision: "build decision",
+  build_task: "build task",
+  conversation: "conversation",
+  handoff_export: "export",
+  handback: "handback",
+  usage_entry: "usage entry",
 };
 const VERB = { create: "Added", update: "Changed", delete: "Removed" };
 
@@ -426,9 +432,7 @@ export const useStore = create<State>((set, get) => {
       [table]: (s[table] as { id: string }[]).filter((r) => !gone.has(r.id)),
     }) as Partial<State>);
     persist(
-      async (r) => {
-        for (const id of ids) await r.del(table, id);
-      },
+      (r) => r.delMany(table, ids),
       ids.map((id) => [table, id]),
     );
   };
@@ -447,6 +451,13 @@ export const useStore = create<State>((set, get) => {
         .map((e) => e.id),
     );
     remove("scores", scoreIds);
+  };
+
+  /** Takes a deleted board, decision or file out of every project that lists it. */
+  const dropFromProjects = (field: "board_ids" | "decision_ids" | "asset_ids", id: string) => {
+    for (const p of get().records.filter((r) => r.type === "project") as RecordRow<"project">[]) {
+      if (p.data[field]?.includes(id)) get().updateRecord<"project">(p.id, { [field]: p.data[field].filter((x) => x !== id) });
+    }
   };
 
 
@@ -471,7 +482,8 @@ export const useStore = create<State>((set, get) => {
       try {
         repo = testRepo ?? (await openRepo());
         const loaded = emptyRows() as Record<TableName, unknown[]>;
-        for (const t of TABLES) loaded[t] = await repo.all(t);
+        const open = repo;
+        await Promise.all(TABLES.map(async (t) => (loaded[t] = await open.all(t))));
         const config = { ...DEFAULTS };
         for (const row of loaded.settings as { id: keyof Settings; value: string }[]) {
           (config as Record<string, string>)[row.id] = row.value;
@@ -603,7 +615,10 @@ export const useStore = create<State>((set, get) => {
       if (asset) put("assets", { ...asset, ...patch });
     },
     deleteAsset: (id) => {
+      const scoreIds = get().evidence_links.filter((e) => e.asset_id === id && e.target_type === "score").map((e) => e.target_id);
       remove("assets", [id]);
+      remove("records", get().records.filter((r) => r.type === "highlight" && (r as RecordRow<"highlight">).data.asset_id === id).map((r) => r.id));
+      dropFromProjects("asset_ids", id);
       // Mirrors the schema's cascade: evidence goes, board images keep a "missing" placeholder.
       remove(
         "evidence_links",
@@ -613,6 +628,8 @@ export const useStore = create<State>((set, get) => {
         board_items: s.board_items.map((i) => (i.asset_id === id ? { ...i, asset_id: null } : i)),
         concepts: s.concepts.map((c) => (c.asset_id === id ? { ...c, asset_id: null } : c)),
       }));
+      // A score this source alone backed is a guess again.
+      for (const scoreId of new Set(scoreIds)) settleScore(scoreId);
     },
     searchAssets: async (query) => (repo ? repo.searchAssets(query) : []),
 
@@ -654,6 +671,7 @@ export const useStore = create<State>((set, get) => {
       set((s) => ({
         decisions: s.decisions.map((d) => (d.board_id === id ? { ...d, board_id: null } : d)),
       }));
+      dropFromProjects("board_ids", id);
     },
     touchBoard: (id) => {
       const board = get().boards.find((b) => b.id === id);
@@ -744,7 +762,11 @@ export const useStore = create<State>((set, get) => {
       dropScoresFor(scoreIds);
       remove("concepts", conceptIds);
       remove("criteria", s.criteria.filter((c) => c.decision_id === id).map((c) => c.id));
+      // Requirements, BOM parts, calcs, materials, sim runs and the decision log hang off it by parent_id.
+      const children = s.records.filter((r) => r.parent_id === id).map((r) => r.id);
+      if (children.length) remove("records", children);
       remove("decisions", [id]);
+      dropFromProjects("decision_ids", id);
     },
     renameDecision: (id, title) => {
       const d = get().decisions.find((x) => x.id === id);
@@ -791,7 +813,7 @@ export const useStore = create<State>((set, get) => {
       put("concepts", {
         id: uid(),
         decision_id: decisionId,
-        label: String.fromCharCode(65 + existing.length),
+        label: nextConceptLabel(existing.map((c) => c.label)),
         name,
         asset_id: null,
         flag: "",
@@ -888,6 +910,17 @@ export const useStore = create<State>((set, get) => {
     },
   };
 });
+
+/** A, B, … Z, then AA, AB, …: the first label not already taken, so deleting B doesn't make a second C. */
+export function nextConceptLabel(taken: string[]): string {
+  const used = new Set(taken);
+  const label = (n: number) => {
+    let out = "";
+    for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+    return out;
+  };
+  for (let i = 0; ; i++) if (!used.has(label(i))) return label(i);
+}
 
 /** The folders that hold saved files, so the ones outside today's library folder can still be shown. */
 function foldersOf(assets: Asset[]): string[] {

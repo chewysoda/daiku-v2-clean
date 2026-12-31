@@ -29,7 +29,7 @@ in one place and keeps it honest.
   source is flagged.
 - **Guesses stay marked as guesses.** A score with no evidence behind it is shown as a guess until you back it up.
 - **It's yours.** Everything lives on your PC as normal files and a local database. No account, no cloud.
-- **It hands off cleanly to AI.** Send a board or a decision to Claude with its sources, claims and full document text
+- **It hands off cleanly to AI.** Export a board or a decision for a coding agent or a chat, with its sources, claims and full document text
   as Markdown.
 
 ## What's inside
@@ -42,7 +42,7 @@ in one place and keeps it honest.
 | **Decide** | A weighted decision matrix, with requirements, a bill of materials, simulation and a decision record. It shows what would flip the result. |
 | **Threads** | A map of how everything links, with unsupported claims flagged. |
 | **Share** | Present a board, collect comments, or export one self-contained page. |
-| **Handoff** | Send one board, one decision or the whole project to Claude: as text to paste, or a zip for a Claude project. PDFs and Word files go along as Markdown. |
+| **Handoff** | Export one board, one decision or the whole project: as text to paste into a chat, or a ZIP whose CLAUDE.md a coding agent reads first. PDFs and Word files go along as Markdown. |
 
 <p align="center">
   <img src=".github/media/lab.png" width="440" alt="The decision matrix: three options ranked, with scores still marked as guesses">

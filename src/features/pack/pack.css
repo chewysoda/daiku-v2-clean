@@ -52,7 +52,8 @@
 .pack-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 900px) { .pack-steps { grid-template-columns: minmax(0, 1fr); } }
 
-/* Send to Claude */
+/* Export dialog */
 .send-brief { display: flex; flex-direction: column; gap: 6px; }
 .send-brief textarea { font-size: 15px; }
+.send-note { margin: 8px 0 0; }
 .dialog-actions .send-more { margin-right: auto; align-self: center; font-size: 14px; }

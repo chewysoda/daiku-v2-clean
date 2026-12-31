@@ -68,7 +68,7 @@ describe("an empty spec", () => {
   });
   it("still gives a way to start, and no prompts for screens that don't exist", () => {
     const titles = buildPrompts(EMPTY_SPEC).map((p) => p.title);
-    expect(titles).toEqual(["Start here", "Set up the project", "Check it against the spec"]);
+    expect(titles).toEqual(["Start here", "Set up the project", "Check it against the spec", "A small change, any time later"]);
     expect(buildPrompts(EMPTY_SPEC)[1].body).toContain("wait for my OK");
   });
 });
@@ -76,7 +76,7 @@ describe("an empty spec", () => {
 describe("the prompts", () => {
   const prompts = buildPrompts(spec);
   it("run in a sensible order, one each for screens and must-haves", () => {
-    expect(prompts.map((p) => p.title)).toEqual(["Start here", "Set up the project", "Build the data model", "Screen - Dashboard", "Screen - Settings", "Feature - Log a test", "Feature - Export results", "Should-have features", "Check it against the spec"]);
+    expect(prompts.map((p) => p.title)).toEqual(["Start here", "Set up the project", "Build the data model", "Screen - Dashboard", "Screen - Settings", "Feature - Log a test", "Feature - Export results", "Should-have features", "Check it against the spec", "A small change, any time later"]);
   });
   it("are numbered files with safe names", () => {
     expect(prompts[0].file).toBe("prompts/00 Start here.md");
@@ -187,5 +187,15 @@ describe("standing rules", () => {
   it("leave CLAUDE.md alone when there are none", async () => {
     const { bytes } = await buildClaudePack(project(), { brief: "Build it", includeFiles: false, includeSamples: true });
     expect(strFromU8(unzipSync(bytes)["CLAUDE.md"])).not.toContain("Rules for this work");
+  });
+});
+
+describe("the intended user flow", () => {
+  it("is parsed, empty by default, and numbered in the spec only when filled", () => {
+    expect(EMPTY_SPEC.flow).toBe("");
+    expect(parseSpec({ flow: "Open it" }).flow).toBe("Open it");
+    expect(specMarkdown(EMPTY_SPEC, [])).not.toContain("Intended user flow");
+    const md = specMarkdown({ ...EMPTY_SPEC, flow: "- Open the app\n2) Drop a file\n" }, []);
+    expect(md).toContain("## Intended user flow\n\n1. Open the app\n2. Drop a file");
   });
 });

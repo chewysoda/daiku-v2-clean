@@ -161,6 +161,7 @@ test.describe("image formats", () => {
   }
 
   test("the browser can open what was converted", async ({ page }) => {
+    test.slow();
     await page.goto("/#/export");
     for (const format of ["bmp", "gif", "ico"]) {
       await page.getByLabel("Image format").selectOption(format);

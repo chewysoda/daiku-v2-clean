@@ -1,7 +1,9 @@
 import { Asset } from "../../data/types";
 import { useStore } from "../../data/store";
 import { toast } from "../../design/primitives";
-import { MARKDOWN_EXTENSIONS, toMarkdown } from "../../lib/markItDown";
+import { ConvertDeps, convertForLibrary, formatConversionVia, withConversionTag } from "../../lib/conversion";
+import { MARKDOWN_EXTENSIONS, MARKITDOWN_EXTENSIONS, toMarkdown } from "../../lib/markItDown";
+import { isTauri, native } from "../../lib/platform";
 import { newAsset, titleFromName } from "../library/importing";
 
 /** The tag on assets made by the upload tool, so the Library and packs can tell them apart. */
@@ -15,7 +17,7 @@ export function pickFiles(): Promise<File[]> {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
-    input.accept = MARKDOWN_EXTENSIONS.map((e) => `.${e}`).join(",");
+    input.accept = [...MARKDOWN_EXTENSIONS, ...MARKITDOWN_EXTENSIONS].map((e) => `.${e}`).join(",");
     input.addEventListener("change", () => resolve(Array.from(input.files ?? [])));
     input.addEventListener("cancel", () => resolve([]));
     input.click();
@@ -23,31 +25,46 @@ export function pickFiles(): Promise<File[]> {
 }
 
 /**
- * Reads each file as Markdown and saves it to the Library, credited to you like any import.
- * Files that can't be read are named in a toast and skipped; the rest still go in.
+ * Reads each file as Markdown and saves it to the Library, credited to you like any import. The original file is
+ * kept beside it (desktop) and the asset records where it is, what read it and how well (see conversion.ts).
+ * A file that can't be read still becomes an asset, with its original and a "not converted" badge.
  */
 export async function uploadAsMarkdown(files: File[]): Promise<Asset[]> {
   const created: Asset[] = [];
   const failed: string[] = [];
+  let hint: string | null = null;
+  // Asked once per upload; only used for formats the built-in reader can't handle.
+  let version: Promise<string | null> | null = null;
+  const deps: ConvertDeps = {
+    builtIn: toMarkdown,
+    storeOriginal: async (bytes, ext) => (isTauri ? (await native.storeFile(bytes, ext)).file_path : null),
+    markitdownVersion: () => (version ??= isTauri ? native.markitdownAvailable().catch(() => null) : Promise.resolve(null)),
+    markitdownConvert: (path) => native.markitdownConvert(path),
+    now: () => new Date().toISOString(),
+  };
   for (const file of files) {
     try {
-      const { markdown, format } = await toMarkdown(file.name, new Uint8Array(await file.arrayBuffer()));
+      const out = await convertForLibrary(file.name, new Uint8Array(await file.arrayBuffer()), deps);
+      hint ??= out.hint;
       const asset = newAsset({
         kind: "file",
         title: titleFromName(file.name),
-        notes: markdown,
+        notes: out.markdown,
+        file_path: out.record.original_path,
         credit: "yours",
-        via: `${file.name} (${format}, as Markdown)`,
-        tags: MARKDOWN_TAG,
+        via: formatConversionVia(`${file.name} (${out.format}, as Markdown)`, out.record),
+        tags: withConversionTag(MARKDOWN_TAG, out.record.status),
       });
       useStore.getState().putAsset(asset);
       created.push(asset);
+      if (out.record.status === "failed" || out.record.status === "unsupported") failed.push(file.name);
     } catch (e) {
       console.warn(`Couldn't read ${file.name}:`, e);
       failed.push(file.name);
     }
   }
-  if (failed.length) toast(`Couldn't read ${failed.join(", ")} as Markdown.`, "error");
+  if (failed.length) toast(`Couldn't read ${failed.join(", ")} as Markdown. Where it could, the original file was kept.${hint ? ` ${hint}` : ""}`, "error");
+  else if (hint) toast(hint, "info");
   return created;
 }
 

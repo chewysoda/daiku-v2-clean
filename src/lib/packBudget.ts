@@ -3,6 +3,7 @@
  * Both only ever add to "left out", and both say what they left out, so the AI can ask for it.
  */
 import { useStore } from "../data/store";
+import { fullTextLength } from "./fullText";
 import { HISTORY_ID, INTERVIEWS_ID, PackItem, PackPlan, PRIORITIES, PROGRESS_ID } from "./packPlan";
 
 type S = ReturnType<typeof useStore.getState>;
@@ -28,16 +29,18 @@ export function itemText(s: S, item: PackItem): string {
   const rec = (type: string, parent?: string) => s.records.filter((r) => r.type === type && (parent === undefined || r.parent_id === parent));
   switch (item.type) {
     case "board":
-      return JSON.stringify([s.boards.find((b) => b.id === id), s.board_items.filter((i) => i.board_id === id).map((i) => [i.kind, i.data.text, i.data.caption, i.asset_id])]);
+      return JSON.stringify([s.boards.find((b) => b.id === id), s.board_items.filter((i) => i.board_id === id).map((i) => [i.kind, i.data.text, i.data.caption, i.asset_id, i.data.colors, i.data.files, i.data.from, i.data.to, i.data.connector])]);
     case "decision": {
       const concepts = s.concepts.filter((c) => c.decision_id === id);
       const ids = new Set(concepts.map((c) => c.id));
+      const scoreIds = new Set(s.scores.filter((x) => ids.has(x.concept_id)).map((x) => x.id));
       return JSON.stringify([
         s.decisions.find((d) => d.id === id)?.title,
         concepts,
         s.criteria.filter((c) => c.decision_id === id),
         s.scores.filter((x) => ids.has(x.concept_id)),
         s.records.filter((r) => r.parent_id === id).map((r) => r.data),
+        s.evidence_links.filter((l) => l.target_type === "score" && scoreIds.has(l.target_id)).map((l) => [l.asset_id, l.stance, l.note, l.strength, l.source_type, l.limitation]),
       ]);
     }
     case "source": {
@@ -57,6 +60,12 @@ export function itemText(s: S, item: PackItem): string {
     case "history":
       return id === HISTORY_ID ? JSON.stringify(s.workflow_log.map((l) => [l.at, l.summary, l.why])) : "";
   }
+}
+
+/** What an item takes up in a pack. A document counts its full text too, once that has been read. */
+export function itemTokens(s: S, item: PackItem): number {
+  const asset = item.type === "source" ? s.assets.find((a) => a.id === item.id) : undefined;
+  return estimateTokens(itemText(s, item)) + (asset ? Math.ceil(fullTextLength(asset) / 4) : 0);
 }
 
 /** The usual four-characters-a-token estimate. */
@@ -124,7 +133,7 @@ export function shapePlan(s: S, plan: PackPlan, items: PackItem[], lastSent: Sen
     unchanged = items.filter((i) => !excluded.includes(i.id) && !plan.pinned.includes(i.id) && lastSent.prints[i.id] === prints[i.id]);
     excluded = [...excluded, ...unchanged.map((i) => i.id)];
   }
-  const budget = plan.budget != null ? fitBudget(items, { ...plan, excluded }, (i) => estimateTokens(itemText(s, i)), overhead) : null;
+  const budget = plan.budget != null ? fitBudget(items, { ...plan, excluded }, (i) => itemTokens(s, i), overhead) : null;
   if (budget) excluded = [...excluded, ...budget.cut.map((i) => i.id)];
   return { plan: { ...plan, excluded }, budget, unchanged, since: diff ? lastSent.at : null };
 }

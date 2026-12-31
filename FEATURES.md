@@ -18,7 +18,7 @@ flowchart LR
   Canvas & Lab & Claims --> Threads["Threads<br/>how it all links"]
   Canvas & Lab & Library & Notes["Notes and drafts"] --> Out
   subgraph Out["Taking it out"]
-    Send["Send to Claude<br/>one board or decision"]
+    Send["Export<br/>one board or decision"]
     Pack["Build pack<br/>the whole project, arranged"]
     Export["Export zip<br/>data formats and files"]
     Vault["Obsidian vault"]
@@ -34,14 +34,14 @@ flowchart LR
 | **Explore** | Built-in browser, scholarly search, screen snip | Library | the web |
 | **Library** | Your files as normal files, text and colour search, code with its licence | Canvas, Reader, Lab concepts, every export | Explore, Import, Settings' library folder |
 | **Reader** | PDFs with highlights | Claims (a highlight becomes evidence) | Library |
-| **Canvas** | Boards: pictures, notes, sections, drawings, connectors | Claims, Share, Threads, Send to Claude, exports | Library |
+| **Canvas** | Boards: pictures, notes, sections, drawings, connectors | Claims, Share, Threads, Export, exports | Library |
 | **Claims** | Statements, each backed or challenged by sources | Lab, Threads, Home's "needs a look" | Canvas, Reader |
-| **Lab** | Weighted decision matrix; unsourced scores stay guesses | Requirements, BOM, Simulate, Decision record, Send to Claude | Claims' evidence, Library pictures |
-| **Threads** | A map of how everything links, with unsupported items flagged | Build pack and Send to Claude (`Map.md`, `map.json`), Export (the graph files) | Canvas, Claims, Lab |
+| **Lab** | Weighted decision matrix; unsourced scores stay guesses | Requirements, BOM, Simulate, Decision record, Export | Claims' evidence, Library pictures |
+| **Threads** | A map of how everything links, with unsupported items flagged | Build pack and Export (`Map.md`, `map.json`), Export zip (the graph files) | Canvas, Claims, Lab |
 | **Notes, drafts, decks** | Writing from the research, with citations | Build pack, exports | Library, Claims |
 | **Progress** | Milestones, saved checks, heat maps, the workflow log | Build pack | every change (the log) |
 | **Share** | Present a board, comment, export one page | (a page or a PDF) | Canvas |
-| **Send to Claude** *(new)* | One board or decision, with its sources and claims, as paste-ready text or a zip | Home's last step | Canvas, Lab |
+| **Export (board or decision)** *(new)* | One board or decision, with its sources and claims, as paste-ready text or a zip | Home's last step | Canvas, Lab |
 | **Build pack** | The whole project for Claude, arranged into groups with your instructions | (a zip or the clipboard) | everything |
 | **Export** | Data in standard formats plus your files, one zip | (a zip) | everything |
 | **Settings** | Appearance, library folder, Obsidian vault, **updates** *(new)* | the whole app | |
@@ -53,18 +53,18 @@ These are single pieces of code that several features call, so a fix in one plac
 | Rule | Code | Used by |
 |---|---|---|
 | Every source keeps its credit; uncredited ones are flagged | `isCredited()` | Canvas, Library, Share, Threads, Progress, Deck, every export and pack |
-| Interview notes travel only with consent | `withConsentOnly()` | Build pack, Send to Claude, Export |
+| Interview notes travel only with consent | `withConsentOnly()` | Build pack, Export (board or decision), Export zip |
 | Sample data stays out unless asked for | `withoutSamples()` | Build pack, Export, Start here |
-| One project, board or decision alone | `narrowToProject()`, `projectAssetIds()`, `focusPlan()` | Export, Library, Send to Claude |
-| Leaving something out removes it everywhere | `applyPlan()` | Build pack, Send to Claude |
+| One project, board or decision alone | `narrowToProject()`, `projectAssetIds()`, `focusPlan()` | Export zip, Library, Export (board or decision) |
+| Leaving something out removes it everywhere | `applyPlan()` | Build pack, Export |
 | Scores and rankings | `weightedTotals()` | Lab, Deck, Export, Decision record, readiness |
-| Saving a file the person picks | `saveBytes()` | Export, Build pack, Send to Claude, Settings, CAD, Deck |
-| Handing a pack to Claude | `savePack()`, `copyPack()` in `features/pack/handOff.ts` | Build pack, Send to Claude |
+| Saving a file the person picks | `saveBytes()` | Export, Build pack, Export (board or decision), Settings, CAD, Deck |
+| Handing a pack to Claude | `savePack()`, `copyPack()` in `features/pack/handOff.ts` | Build pack, Export |
 
 ## How the new features combine
 
-- **Send to Claude** is not a second pack builder. `focusPlan()` works out what to leave out for one board or decision,
-  using the same project scoping as Export, and the ordinary pack builder does the rest. Build pack and Send to Claude
+- **Export** (one board or decision) is not a second pack builder. `focusPlan()` works out what to leave out for one board or decision,
+  using the same project scoping as Export zip, and the ordinary pack builder does the rest. Build pack and Export
   share `handOff.ts`, so both save and copy the same way, and both tick Home's last step.
 - **Start here** stores nothing but that last flag. `firstRunSteps()` reads your own work (samples excluded), so a step
   ticks however you did it. It replaced the static "Collect → Arrange → …" strip and kept its Hide setting and its link

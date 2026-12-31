@@ -12,6 +12,7 @@ import { projectsIn } from "../../lib/projects";
 import { projectSummary, ProjectSummary, standingText } from "../../lib/projectSummary";
 import { pickAndImport } from "../library/importing";
 import { NewDialog } from "../../app/NewDialog";
+import { ResumeCard } from "../pack/ResumeCard";
 import "./home.css";
 
 
@@ -331,6 +332,8 @@ export function Home() {
           <kbd className="cap kbd">Ctrl K</kbd>
         )}
       </form>
+
+      <ResumeCard project={projectId || null} />
 
       <AtAGlance p={summary} />
 

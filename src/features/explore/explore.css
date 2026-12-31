@@ -145,3 +145,8 @@
 .pdf-picker { width: min(560px, 94vw); }
 .pdf-picker-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
 
+
+.tray-count-actions { display: inline-flex; gap: 10px; }
+.tray-thumb.saved { opacity: 0.6; cursor: default; }
+.tray-status { display: flex; flex-direction: column; gap: 4px; }
+.tray-fails { margin: 0; padding: 0 0 0 16px; color: var(--c-assumption-text); }

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Daiku v2.1 dev",
+  "identifier": "com.daiku.app.v21-dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Daiku v2.1 (isolated dev profile)",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "center": true
+      }
+    ]
+  }
+}
